@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.14.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.13.3...v1.14.0) (2026-11-30)
+
+
+### 🎉 New Features
+
+* **monitoring:** install Loki alongside Grafana/Prometheus ([e62a8d3](https://github.com/dhis2/dhis2-server-tools/commit/e62a8d30a9bd53ee0a728422c6ccb02931a7d13b))
+* **proxy:** OpenResty http.d include; fix HTTPS redirect port ([2b31c4b](https://github.com/dhis2/dhis2-server-tools/commit/2b31c4ba827a2977400800420abf3583d48b993b))
+* support Ubuntu 26.04 hosts for DHIS2 instances ([4f2f98b](https://github.com/dhis2/dhis2-server-tools/commit/4f2f98b9e78d422f280bcc16543b8d052edfed91))
+
+
+### 🐛 Bug Fixes
+
+* alerting handler name collision; support Ubuntu 26.04 instances ([258492d](https://github.com/dhis2/dhis2-server-tools/commit/258492dbba64e0f6bd3e9e9b4f98572d1daa9946))
+* **alerting:** rename handlers that collided with the monitoring role ([8560287](https://github.com/dhis2/dhis2-server-tools/commit/8560287c7ade0d49b7ae2bc556bc98275990af0e))
+* make handler names unique per role, add CI check ([58607a9](https://github.com/dhis2/dhis2-server-tools/commit/58607a9bd288877d779e147b8888fd9389972b1b))
+* **monitoring:** wait for Grafana to listen before calling its API ([e1b7c13](https://github.com/dhis2/dhis2-server-tools/commit/e1b7c1319045571bd2bc25ddc34a07dacd0440cf))
+* **monitoring:** wait for Grafana to listen before calling its API ([fa5ad54](https://github.com/dhis2/dhis2-server-tools/commit/fa5ad54241fddfafa4ad8f0068ec9c4eac91c4bf))
+* notify the renamed create-instance proxy reload handlers ([96992cd](https://github.com/dhis2/dhis2-server-tools/commit/96992cdeb6a304f276aeb426e22ae667f9876018))
+* **proxy:** use Ubuntu's nginx on 26.04 when the CPU lacks x86-64-v3 ([dedff38](https://github.com/dhis2/dhis2-server-tools/commit/dedff38f1f23756175a7426bca1803b6a984f829))
+* reload proxy when custom TLS certificate or key changes ([0bf10d3](https://github.com/dhis2/dhis2-server-tools/commit/0bf10d334dd3e7e2fa5fc66252c91f5f39a9885d))
+* unique handler names per role, nginx fallback on CPUs without x86-64-v3 ([b3c2a8a](https://github.com/dhis2/dhis2-server-tools/commit/b3c2a8a6f464a6a977206747c5b06b07ae8b786a))
+
 ## [1.13.3](https://github.com/dhis2/dhis2-server-tools/compare/v1.13.2...v1.13.3) (2026-11-03)
 
 
