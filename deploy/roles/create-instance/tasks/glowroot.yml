@@ -7,8 +7,7 @@
 
 - name: Set glowroot latest version
   ansible.builtin.set_fact:
-    glowroot_latest_version: "{{ (glowroot_release_info.stdout | from_json).tag_name }}"
-
+    glowroot_latest_version: '{{ (glowroot_release_info.stdout | from_json).tag_name }}'
 
 - name: Check if glowroot directory exists
   ansible.builtin.stat:
@@ -28,7 +27,7 @@
 
 - name: Set glowroot needs update fact
   ansible.builtin.set_fact:
-    glowroot_needs_update: "{{ not glowroot_dir.stat.exists or (glowroot_version_file.stat.exists and (glowroot_installed_version.content | b64decode | trim) != glowroot_latest_version) }}"
+    glowroot_needs_update: '{{ not glowroot_dir.stat.exists or (glowroot_version_file.stat.exists and (glowroot_installed_version.content | b64decode | trim) != glowroot_latest_version) }}'
 
 - name: Download glowroot zip
   ansible.builtin.command:
@@ -37,12 +36,16 @@
       "https://github.com/glowroot/glowroot/releases/download/{{ glowroot_latest_version }}/glowroot-{{ glowroot_latest_version | regex_replace('^v', '') }}-dist.zip"
   when: glowroot_needs_update
 
-- name: Remove old glowroot directory
-  ansible.builtin.file:
-    path: /opt/glowroot
-    state: absent
-  when: glowroot_needs_update
-
+# No longer deletes /opt/glowroot first - data/ is a separate mounted
+# volume nested under it (see migrate-dhis2-data.yml), and a recursive
+# delete here doesn't stop at mount boundaries, so it would wipe the
+# volume's actual contents, not just clean up old binaries. unarchive
+# overlays the new distribution's files without needing the destination
+# empty first (verified: keep_newer defaults to false, so it overwrites
+# existing files unconditionally); data/ was never part of the downloaded
+# zip, so it's untouched either way. Files from a prior version that
+# aren't in the new zip are left behind as harmless clutter - a real
+# tradeoff, but a far smaller one than the alternative.
 - name: Extract glowroot
   ansible.builtin.unarchive:
     src: /tmp/glowroot-dist.zip
@@ -50,7 +53,7 @@
     owner: root
     group: tomcat
     remote_src: true
-    mode: "0770"
+    mode: '0770'
     exclude:
       - glowroot/lib/glowroot-central-collector-https-osx.jar
       - glowroot/lib/glowroot-central-collector-https-windows.jar
@@ -58,9 +61,9 @@
 
 - name: Save installed glowroot version
   ansible.builtin.copy:
-    content: "{{ glowroot_latest_version }}"
+    content: '{{ glowroot_latest_version }}'
     dest: /opt/glowroot/.version
-    mode: "0644"
+    mode: '0644'
   when: glowroot_needs_update
 
 - name: Clean up glowroot zip
@@ -71,24 +74,24 @@
 
 - name: Find jar files in /opt/glowroot directory
   ansible.builtin.find:
-    path: "/opt/glowroot/"
+    path: '/opt/glowroot/'
     recurse: true
     depth: 2
     patterns:
-      - "*.jar"  # search all files ending with .jar
+      - '*.jar' # search all files ending with .jar
     excludes:
       - plugin-pointcuts.jar
   register: glowroot_jar_files
 
 - name: Change ownership and permissions of found jar files in /opt/glowroot/lib
   ansible.builtin.file:
-    path: "{{ item.path }}"
+    path: '{{ item.path }}'
     owner: root
     group: tomcat
     mode: '0640'
-  loop: "{{ glowroot_jar_files.files }}"
+  loop: '{{ glowroot_jar_files.files }}'
   loop_control:
-    label: "{{ item.path }}"
+    label: '{{ item.path }}'
 
 - name: Check if /opt/glowroot/admin.json file exists
   ansible.builtin.stat:
@@ -101,7 +104,8 @@
     dest: /opt/glowroot/admin.json
     owner: root
     group: tomcat
-    mode: "0660"
+    mode: '0660'
+  no_log: true
   when: not glowroot_admin_file_status.stat.exists
   notify: Restart Tomcat
 
