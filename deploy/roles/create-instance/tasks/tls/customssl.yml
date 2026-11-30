@@ -16,7 +16,7 @@
     owner: root
     group: root
     mode: "0640"
-  notify: "Reload {{ proxy | capitalize }}"
+  notify: "Reload {{ proxy | capitalize }} (create-instance)"
 
 - name: Copying TLS certificate to the proxy
   ansible.builtin.copy:
@@ -25,4 +25,4 @@
     owner: root
     group: root
     mode: "0640"
-  notify: "Reload {{ proxy | capitalize }}"
+  notify: "Reload {{ proxy | capitalize }} (create-instance)"
