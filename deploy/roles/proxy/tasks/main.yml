@@ -16,3 +16,29 @@
     - server_monitoring is defined
     - server_monitoring | trim == 'munin'
   tags: [securing-munin]
+
+# With crowdsec_enabled false the role still has to run where it set CrowdSec up
+# earlier, so it can remove it. Check its marker here and include the role only
+# when there is something to do: a host that never enabled CrowdSec skips the
+# whole role in one step instead of loading it and skipping every task inside.
+# The path must match crowdsec_managed_marker in roles/crowdsec/vars/main.yml.
+- name: Crowdsec | Check for a role-managed install
+  ansible.builtin.stat:
+    path: /etc/crowdsec/config.yaml.local
+  register: proxy_crowdsec_marker
+  when:
+    - proxy is defined
+    - inventory_hostname in groups['web']
+    - not (crowdsec_enabled | default(false) | bool)
+  tags: [crowdsec, crowdsec-install, crowdsec-configure, crowdsec-remove]
+
+- name: Crowdsec | Install, configure or remove engine and bouncer
+  ansible.builtin.include_role:
+    name: crowdsec
+    apply:
+      tags: [crowdsec]
+  when:
+    - proxy is defined
+    - inventory_hostname in groups['web']
+    - (crowdsec_enabled | default(false) | bool) or (proxy_crowdsec_marker.stat.exists | default(false))
+  tags: [crowdsec, crowdsec-install, crowdsec-configure, crowdsec-remove]

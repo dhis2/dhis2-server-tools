@@ -1,5 +1,75 @@
 # Changelog
 
+## [1.14.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.13.3...v1.14.0) (2026-11-30)
+
+
+### 🎉 New Features
+
+* **monitoring:** install Loki alongside Grafana/Prometheus ([e62a8d3](https://github.com/dhis2/dhis2-server-tools/commit/e62a8d30a9bd53ee0a728422c6ccb02931a7d13b))
+* **proxy:** OpenResty http.d include; fix HTTPS redirect port ([2b31c4b](https://github.com/dhis2/dhis2-server-tools/commit/2b31c4ba827a2977400800420abf3583d48b993b))
+* support Ubuntu 26.04 hosts for DHIS2 instances ([4f2f98b](https://github.com/dhis2/dhis2-server-tools/commit/4f2f98b9e78d422f280bcc16543b8d052edfed91))
+
+
+### 🐛 Bug Fixes
+
+* alerting handler name collision; support Ubuntu 26.04 instances ([258492d](https://github.com/dhis2/dhis2-server-tools/commit/258492dbba64e0f6bd3e9e9b4f98572d1daa9946))
+* **alerting:** rename handlers that collided with the monitoring role ([8560287](https://github.com/dhis2/dhis2-server-tools/commit/8560287c7ade0d49b7ae2bc556bc98275990af0e))
+* make handler names unique per role, add CI check ([58607a9](https://github.com/dhis2/dhis2-server-tools/commit/58607a9bd288877d779e147b8888fd9389972b1b))
+* **monitoring:** wait for Grafana to listen before calling its API ([e1b7c13](https://github.com/dhis2/dhis2-server-tools/commit/e1b7c1319045571bd2bc25ddc34a07dacd0440cf))
+* **monitoring:** wait for Grafana to listen before calling its API ([fa5ad54](https://github.com/dhis2/dhis2-server-tools/commit/fa5ad54241fddfafa4ad8f0068ec9c4eac91c4bf))
+* notify the renamed create-instance proxy reload handlers ([96992cd](https://github.com/dhis2/dhis2-server-tools/commit/96992cdeb6a304f276aeb426e22ae667f9876018))
+* **proxy:** use Ubuntu's nginx on 26.04 when the CPU lacks x86-64-v3 ([dedff38](https://github.com/dhis2/dhis2-server-tools/commit/dedff38f1f23756175a7426bca1803b6a984f829))
+* reload proxy when custom TLS certificate or key changes ([0bf10d3](https://github.com/dhis2/dhis2-server-tools/commit/0bf10d334dd3e7e2fa5fc66252c91f5f39a9885d))
+* unique handler names per role, nginx fallback on CPUs without x86-64-v3 ([b3c2a8a](https://github.com/dhis2/dhis2-server-tools/commit/b3c2a8a6f464a6a977206747c5b06b07ae8b786a))
+
+## [1.13.3](https://github.com/dhis2/dhis2-server-tools/compare/v1.13.2...v1.13.3) (2026-11-03)
+
+
+### 🐛 Bug Fixes
+
+* **doris:** SSH-host hardening, tarball timeout, grub-pc pre-seed, pg_hba reload race ([ffea941](https://github.com/dhis2/dhis2-server-tools/commit/ffea94185fcd0cc396ef993e4d3741128788aa14))
+
+## [1.13.2](https://github.com/dhis2/dhis2-server-tools/compare/v1.13.1...v1.13.2) (2026-10-12)
+
+
+### 🐛 Bug Fixes
+
+* **proxy:** use the arm64 OpenResty repository on aarch64 hosts ([cb7187c](https://github.com/dhis2/dhis2-server-tools/commit/cb7187c4e6697e92f5edf5bcbed882a4ef966d3d))
+* **proxy:** use the arm64 OpenResty repository on aarch64 hosts ([030ad64](https://github.com/dhis2/dhis2-server-tools/commit/030ad64d3659719670983b260c202e459bf5b055))
+
+## [1.13.1](https://github.com/dhis2/dhis2-server-tools/compare/v1.13.0...v1.13.1) (2026-09-30)
+
+
+### 🐛 Bug Fixes
+
+* rename alerting role's Restart Tomcat handler to avoid collision ([2f96dde](https://github.com/dhis2/dhis2-server-tools/commit/2f96dde5e615b9c5e7b8787b7d2669ead2c59e83))
+* rename alerting role's Restart Tomcat handler to avoid collision ([ea4737f](https://github.com/dhis2/dhis2-server-tools/commit/ea4737fa7ce2fe88e58dcd466bbf312c39c73b2f))
+
+## [1.13.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.12.0...v1.13.0) (2026-09-29)
+
+
+### 🎉 New Features
+
+* co-located Alertmanager alerting hub ([9e1b5b6](https://github.com/dhis2/dhis2-server-tools/commit/9e1b5b65640697c796d279755b35267456911ce5))
+
+
+### 🐛 Bug Fixes
+
+* dhis2-restoredb precheck target DB and idempotent container stop/start ([5c78c0b](https://github.com/dhis2/dhis2-server-tools/commit/5c78c0b754ac011d5aa6a23d806977f62e709b89))
+
+## [1.12.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.11.0...v1.12.0) (2026-09-29)
+
+
+### 🎉 New Features
+
+* add Agent Skills for dhis2-server-tools workflows ([55fdd15](https://github.com/dhis2/dhis2-server-tools/commit/55fdd15eb69c2c7fc1594d5a7db22a6256ec7fe6))
+
+
+### 🐛 Bug Fixes
+
+* persist /opt/dhis2 and /opt/glowroot/data across OS-migration container rebuilds ([1b0d188](https://github.com/dhis2/dhis2-server-tools/commit/1b0d188a86800003863074ea4d82c16eb7d2f371))
+* persist /opt/dhis2 and /opt/glowroot/data across OS-migration container rebuilds ([2a13d61](https://github.com/dhis2/dhis2-server-tools/commit/2a13d61d55676d5804582f310d8aeb515051e392))
+
 ## [1.11.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.10.0...v1.11.0) (2026-09-23)
 
 

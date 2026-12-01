@@ -1,9 +1,34 @@
 ---
+# On a fresh install Grafana runs its database migrations before it listens on
+# :3000. That can take over a minute (79s measured on a 2-vCPU VM), so the API
+# calls below would get "connection refused" right after the restart handler.
+# Already-initialised Grafana answers on the first try, so re-runs don't wait.
+- name: Monitoring | Wait for Grafana API to be ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:3000{{ '' if (wireguard_monitoring_locked | default(false) | bool) else '/grafana' }}/api/health"
+    follow_redirects: none
+    status_code: 200
+  register: monitoring_grafana_health
+  until: monitoring_grafana_health.status == 200
+  retries: 60
+  delay: 5
+  failed_when: false
+  changed_when: false
+
+- name: Monitoring | Fail if Grafana did not come up
+  ansible.builtin.assert:
+    that: monitoring_grafana_health.status == 200
+    fail_msg: >-
+      Grafana did not answer on {{ monitoring_grafana_health.url | default('127.0.0.1:3000') }}
+      within 5 minutes (last status {{ monitoring_grafana_health.status | default('none') }}:
+      {{ monitoring_grafana_health.msg | default('') }}). Check: journalctl -u grafana-server
+    quiet: true
+
 - name: Connect to grafana and add prometheus data source
   ansible.builtin.uri:
     url: "http://127.0.0.1:3000{{ '' if (wireguard_monitoring_locked | default(false) | bool) else '/grafana' }}/api/datasources"
-    url_username: admin
-    url_password: admin
+    url_username: "{{ grafana_username | default('admin') }}"
+    url_password: "{{ grafana_password | default('admin') }}"
     method: POST
     body: "{{ lookup('ansible.builtin.file', 'datasource.json') | from_json }}"
     force_basic_auth: true
@@ -11,6 +36,20 @@
     status_code: [200, 201, 409]
     headers:
       Content-Type: application/json
+
+- name: Connect to grafana and add loki data source
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:3000{{ '' if (wireguard_monitoring_locked | default(false) | bool) else '/grafana' }}/api/datasources"
+    url_username: "{{ grafana_username | default('admin') }}"
+    url_password: "{{ grafana_password | default('admin') }}"
+    method: POST
+    body: "{{ lookup('ansible.builtin.file', 'loki-datasource.json') | from_json }}"
+    force_basic_auth: true
+    body_format: json
+    status_code: [200, 201, 409]
+    headers:
+      Content-Type: application/json
+  when: loki_enabled | bool
 
 - name: Monitoring | Import Grafana dashboards
   ansible.builtin.uri:

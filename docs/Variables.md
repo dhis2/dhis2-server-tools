@@ -209,6 +209,7 @@ munin_users:
 | `SSL_TYPE`        | Choose whether to use `letsencrypt` or a `customssl` certificate.<br>**Options**:<br>- letsencrypt ← (default)<br>- customssl |
 | `munin_base_path` | Base path for accessing Munin, e.g., `https://domain.example.com/munin_base_path`. Defaults to `munin`. |
 | `munin_users`     | A list of users and passwords allowed to log into Munin. See example below. |
+| `openresty_access_log_format` | OpenResty only: `log_format` name used for `/usr/local/openresty/nginx/logs/perf.log`. The template defines `main` and `performance`; a custom format can be defined in `/usr/local/openresty/nginx/conf/http.d/*.conf`. Defaults to `performance`. |
 | `openresty_log_rotate_days` | OpenResty only: number of daily rotations of `/usr/local/openresty/nginx/logs/*.log` kept by `/etc/logrotate.d/openresty` (compressed). The nginx and apache2 packages ship their own logrotate rules. Defaults to `14`. |
 
 **Example:**
@@ -219,6 +220,17 @@ munin_users:
   - name: user2
     password: user2_passsword
 ```
+
+### Monitoring Variables { #dhis2_server_tools_monitoring_variables }
+
+| Variable | Comments |
+|:---------|:---------|
+| `server_monitoring` | Server monitoring stack, set in the inventory `[all:vars]`.<br>**Options**:<br>- munin<br>- zabbix<br>- grafana, prometheus or grafana/prometheus (all three install the same Grafana + Prometheus stack, plus Loki unless `loki_enabled` is false) |
+| `loki_enabled` | Install Loki log aggregation on the monitoring host with the Grafana/Prometheus stack and register it as a Grafana datasource. Default=`true` |
+| `loki_version` | apt version spec for the `loki` package from apt.grafana.com. The shipped config targets Loki 3.x. Default=`3.*` |
+| `loki_http_port` | Loki HTTP port. Opened in UFW to the `[web]` (proxy) hosts so log shippers can push. Default=`3100` |
+| `loki_retention_period` | How long Loki keeps logs before the compactor deletes them. Default=`720h` (30 days) |
+| `loki_ingestion_rate_mb` / `loki_ingestion_burst_size_mb` | Per-tenant ingestion rate limit and burst, in MB. Default=`8` / `16` |
 
 ### backup related Variables
 These variables pertain to the PostgreSQL database host and contain sensitive

@@ -14,9 +14,23 @@
       - targets:
         - {{ hostvars[dhis2_host]['service_ip'] | default(hostvars[dhis2_host]['ansible_host']) }}:8080
 {% endfor %}
+{% if loki_enabled | bool %}
+  - job_name: loki
+    static_configs:
+      - targets:
+          - 127.0.0.1:{{ loki_http_port }}
+{% endif %}
 {% if ansible_connection == "lxd" %}
   - job_name: LXD Host
     static_configs:
       - targets:
           - {{ lxd_network.split('/')[0] }}:9100
 {% endif %}
+{% for web_host in groups['web'] %}
+{% if hostvars[web_host]['crowdsec_enabled'] | default(false) | bool and hostvars[web_host]['crowdsec_metrics_enabled'] | default(true) | bool and hostvars[web_host]['crowdsec_metrics_expose'] | default(true) | bool %}
+  - job_name: crowdsec-{{ web_host }}
+    static_configs:
+      - targets:
+         - {{ hostvars[web_host]['service_ip'] | default(hostvars[web_host]['ansible_host']) }}:{{ hostvars[web_host]['crowdsec_metrics_port'] | default(6060) }}
+{% endif %}
+{% endfor %}

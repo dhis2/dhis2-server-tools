@@ -30,6 +30,9 @@ jobs:
         run: ansible-lint --fix all
         continue-on-error: true
 
+      - name: Check handler names are unique per role
+        run: python .github/scripts/check_handler_names.py deploy
+
   security:
     name: Security Scan
     runs-on: ubuntu-latest
@@ -131,6 +134,12 @@ jobs:
         run: |
           mkdir -p test-results
           molecule test || touch test-results/test-failed
+        env:
+          PY_COLORS: '1'
+          ANSIBLE_FORCE_COLOR: '1'
+
+      - name: Run Molecule tests (crowdsec)
+        run: molecule test -s crowdsec
         env:
           PY_COLORS: '1'
           ANSIBLE_FORCE_COLOR: '1'
