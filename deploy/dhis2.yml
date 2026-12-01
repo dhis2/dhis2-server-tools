@@ -17,29 +17,77 @@
   hosts: all:!127.0.0.1:!{{ wireguard_hub_inventory_hostname | default('wireguard') }}
   vars_files:
     - vars/vars.yml
-  roles:
-    - role: postgres
-      tags: [postgresql-install]
-    - role: doris
-      tags: [doris-install]
-      # Mirrors doris_instance_map in roles/doris/tasks/main.yml - not gated
-      # on inventory group membership.
+  # Roles are included as tasks, not listed under `roles:`. A `when` on a
+  # `roles:` entry is copied onto every task in the role, so a role that does
+  # not apply was loaded and every task printed "skipping". A `when` on
+  # include_role is checked once: if false, the role is not loaded at all.
+  # - tags: [always] on the include keeps --tags/--skip-tags working on the
+  #   tasks inside; `apply` gives those tasks the role's tag, as `roles:` did.
+  # - public: true keeps each role's defaults visible to the roles after it,
+  #   as `roles:` did (e.g. create-instance's munin-node.conf.j2 reads the
+  #   monitoring role's munin_node_* defaults).
+  tasks:
+    - name: PostgreSQL
+      ansible.builtin.include_role:
+        name: postgres
+        public: true
+        apply:
+          tags: [postgresql-install]
+      when: inventory_hostname in groups['databases']
+      tags: [always]
+
+    # Not gated on inventory group membership: the doris role runs on every
+    # host and filters itself (see roles/doris/tasks/main.yml).
+    - name: Apache Doris
+      ansible.builtin.include_role:
+        name: doris
+        public: true
+        apply:
+          tags: [doris-install]
       when: >-
         groups['instances']
         | map('extract', hostvars)
         | map(attribute='apache_doris_db', default=false)
         | select('string') | list | length > 0
-    - role: proxy
-      tags: [proxy-install]
-    - role: monitoring
-      tags: monitoring
-    - role: create-instance
-      tags: [create-instance]
+      tags: [always]
+
+    - name: Reverse proxy
+      ansible.builtin.include_role:
+        name: proxy
+        public: true
+        apply:
+          tags: [proxy-install]
+      when: proxy is defined and inventory_hostname in groups['web']
+      tags: [always]
+
+    # Not gated: monitoring configures the monitoring server and also puts
+    # agents/exporters on web and database hosts; its task files filter hosts.
+    - name: Monitoring
+      ansible.builtin.include_role:
+        name: monitoring
+        public: true
+        apply:
+          tags: [monitoring]
+      tags: [always]
+
+    - name: DHIS2 instances
+      ansible.builtin.include_role:
+        name: create-instance
+        public: true
+        apply:
+          tags: [create-instance]
       when: instance_state is not defined or instance_state != 'deleted'
-    - role: alerting
-      tags: [alerting]
+      tags: [always]
+
+    - name: Alerting
+      ansible.builtin.include_role:
+        name: alerting
+        public: true
+        apply:
+          tags: [alerting]
       when: alerting_enabled | default(false) | bool
-  tasks:
+      tags: [always]
+
     - name: Install and configure unattended_upgrades
       ansible.builtin.include_tasks: playbooks/unattended_upgrades.yml
       when:
