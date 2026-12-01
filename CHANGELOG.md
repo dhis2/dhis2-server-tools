@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.14.0...v1.15.0) (2026-12-01)
+
+
+### 🎉 New Features
+
+* log rotation for DHIS2 logs and OpenResty proxy logs ([6c42259](https://github.com/dhis2/dhis2-server-tools/commit/6c4225930f1c966a9e3827037676fcf418944f87))
+
 ## [1.14.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.13.3...v1.14.0) (2026-11-30)
 
 
