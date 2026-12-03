@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/dhis2/dhis2-server-tools/compare/v1.15.0...v1.15.1) (2026-12-03)
+
+
+### 🐛 Bug Fixes
+
+* **instance:** give fontconfig a writable cache for Tomcat ([11cdd23](https://github.com/dhis2/dhis2-server-tools/commit/11cdd231f68cd92fa57078fce070931578cc900b))
+
 ## [1.15.0](https://github.com/dhis2/dhis2-server-tools/compare/v1.14.0...v1.15.0) (2026-12-01)
 
 
