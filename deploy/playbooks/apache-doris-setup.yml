@@ -4,7 +4,7 @@
   become: true
   gather_facts: false
   vars:
-    doris_version: "3.0.5"
+    doris_version: "3.0.7"
     doris_user: "doris"
     doris_home: "/usr/local/doris"
     java_home: "/usr/lib/jvm/java-17-openjdk-amd64"
