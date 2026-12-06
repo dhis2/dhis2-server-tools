@@ -99,7 +99,7 @@ sudo su -l doris -s /bin/bash
 
 ```bash
 # Example: version 3.0.5
-wget https://apache-doris-releases.oss-accelerate.aliyuncs.com/apache-doris-3.0.5-bin-x64.tar.gz
+wget https://apache-doris-downloads.oss-accelerate.aliyuncs.com/apache-doris-3.0.5-bin-x64.tar.gz
 ```
 
 ---
