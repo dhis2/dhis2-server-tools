@@ -98,8 +98,8 @@ sudo su -l doris -s /bin/bash
 ## Step 6: Download Doris Binaries
 
 ```bash
-# Example: version 3.0.5
-wget https://apache-doris-releases.oss-accelerate.aliyuncs.com/apache-doris-3.0.5-bin-x64.tar.gz
+# Example: version 3.0.7
+wget https://apache-doris-releases.oss-accelerate.aliyuncs.com/apache-doris-3.0.7-bin-x64.tar.gz
 ```
 
 ---
@@ -107,7 +107,7 @@ wget https://apache-doris-releases.oss-accelerate.aliyuncs.com/apache-doris-3.0.
 ## Step 7: Extract the Archive
 
 ```bash
-tar -xvzf apache-doris-3.0.5-bin-x64.tar.gz
+tar -xvzf apache-doris-3.0.7-bin-x64.tar.gz
 ```
 
 ---
