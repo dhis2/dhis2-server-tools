@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  role_name: identity
+  author: dhis2
+  description: Authelia OIDC provider and LLDAP user directory for DHIS2 single sign-on
+  license: BSD-2-Clause
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions: [jammy, noble]
+  galaxy_tags: [dhis2, authelia, lldap, oidc, sso]
+dependencies: []

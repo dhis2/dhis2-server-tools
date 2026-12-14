@@ -1,0 +1,98 @@
+---
+- name: LLDAP | Create the service user
+  ansible.builtin.user:
+    name: lldap
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ identity_lldap_data_dir }}"
+    create_home: false
+
+- name: LLDAP | Create directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: lldap
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ identity_lldap_dir }}", owner: root, mode: "0755" }
+    - { path: "{{ identity_lldap_dir }}/{{ identity_lldap_version }}", owner: root, mode: "0755" }
+    - { path: "{{ identity_lldap_data_dir }}", owner: lldap, mode: "0750" }
+    - { path: /etc/lldap, owner: root, mode: "0750" }
+    - { path: /etc/lldap/secrets, owner: root, mode: "0750" }
+
+- name: LLDAP | Download release {{ identity_lldap_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/lldap/lldap/releases/download/v{{ identity_lldap_version }}/{{ identity_lldap_asset }}.tar.gz"
+    dest: "{{ identity_lldap_dir }}/lldap-{{ identity_lldap_version }}.tar.gz"
+    checksum: "sha256:{{ identity_lldap_checksums[identity_deb_arch] }}"
+    mode: "0644"
+
+- name: LLDAP | Unpack release
+  ansible.builtin.unarchive:
+    src: "{{ identity_lldap_dir }}/lldap-{{ identity_lldap_version }}.tar.gz"
+    dest: "{{ identity_lldap_dir }}/{{ identity_lldap_version }}"
+    remote_src: true
+    extra_opts: [--strip-components=1]
+    creates: "{{ identity_lldap_dir }}/{{ identity_lldap_version }}/lldap"
+  notify: Restart LLDAP
+
+- name: LLDAP | Point current at {{ identity_lldap_version }}
+  ansible.builtin.file:
+    src: "{{ identity_lldap_dir }}/{{ identity_lldap_version }}"
+    dest: "{{ identity_lldap_dir }}/current"
+    state: link
+  notify: Restart LLDAP
+
+- name: LLDAP | Write secrets
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "/etc/lldap/secrets/{{ item.name }}"
+    owner: root
+    group: lldap
+    mode: "0640"
+  loop:
+    - { name: jwt_secret, value: "{{ identity_lldap_jwt_secret }}" }
+    - { name: key_seed, value: "{{ identity_lldap_key_seed }}" }
+    - { name: admin_password, value: "{{ identity_lldap_admin_password }}" }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  notify: Restart LLDAP
+
+- name: LLDAP | Write configuration
+  ansible.builtin.template:
+    src: lldap_config.toml.j2
+    dest: /etc/lldap/lldap_config.toml
+    owner: root
+    group: lldap
+    mode: "0640"
+  notify: Restart LLDAP
+
+- name: LLDAP | Install systemd unit
+  ansible.builtin.template:
+    src: lldap.service.j2
+    dest: /etc/systemd/system/lldap.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart LLDAP
+
+- name: LLDAP | Enable and start
+  ansible.builtin.systemd:
+    name: lldap
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: LLDAP | Apply pending restarts before bootstrap
+  ansible.builtin.meta: flush_handlers
+
+- name: LLDAP | Wait for the web API
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ identity_lldap_http_port }}/health"
+    status_code: [200]
+  register: identity_lldap_health
+  until: identity_lldap_health.status == 200
+  retries: 30
+  delay: 2

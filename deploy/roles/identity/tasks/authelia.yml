@@ -1,0 +1,141 @@
+---
+- name: Authelia | Download package {{ identity_authelia_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/authelia/authelia/releases/download/v{{ identity_authelia_version }}/authelia_{{ identity_authelia_version }}-1_{{ identity_deb_arch }}.deb"
+    dest: "/var/cache/authelia_{{ identity_authelia_version }}-1_{{ identity_deb_arch }}.deb"
+    checksum: "sha256:{{ identity_authelia_deb_checksums[identity_deb_arch] }}"
+    mode: "0644"
+
+- name: Authelia | Install package
+  ansible.builtin.apt:
+    deb: "/var/cache/authelia_{{ identity_authelia_version }}-1_{{ identity_deb_arch }}.deb"
+  notify: Restart Authelia
+
+- name: Authelia | Create directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: authelia
+    mode: "0750"
+  loop:
+    - { path: "{{ identity_authelia_data_dir }}", owner: authelia }
+    - { path: "{{ identity_authelia_secrets_remote }}", owner: root }
+
+- name: Authelia | Create the systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/authelia.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Authelia | Write secrets
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ identity_authelia_secrets_remote }}/{{ item.name }}"
+    owner: root
+    group: authelia
+    mode: "0640"
+  loop: >-
+    {{ [
+      {'name': 'session_secret', 'value': identity_authelia_session_secret},
+      {'name': 'storage_encryption_key', 'value': identity_authelia_storage_key},
+      {'name': 'reset_password_jwt_secret', 'value': identity_authelia_reset_jwt_secret},
+      {'name': 'oidc_hmac_secret', 'value': identity_authelia_oidc_hmac_secret},
+      {'name': 'ldap_password', 'value': identity_authelia_bind_password},
+    ] + ([{'name': 'smtp_password', 'value': lookup('file', identity_smtp_password_file) | trim}]
+         if identity_smtp_address | default('') | length > 0
+            and identity_smtp_username | default('') | length > 0 else []) }}
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  notify: Restart Authelia
+
+# Authelia stores only a pbkdf2 digest of each client secret; DHIS2 gets the
+# plaintext. The digest is salted, so it is made once and kept on the
+# controller next to the plaintext, which keeps the config file stable.
+# To rotate a client secret, delete both files and re-run.
+- name: Authelia | Look for existing client secret digests
+  vars:
+    ansible_connection: local
+  ansible.builtin.stat:
+    path: "{{ identity_secrets_dir }}/identity_oidc_client_{{ item }}.digest"
+  register: identity_digest_stat
+  loop: "{{ identity_oidc_instances }}"
+  delegate_to: 127.0.0.1
+  become: true
+
+- name: Authelia | Hash new client secrets
+  ansible.builtin.command:
+    argv:
+      - authelia
+      - crypto
+      - hash
+      - generate
+      - pbkdf2
+      - --variant
+      - sha512
+      - --password
+      - "{{ lookup('password', identity_secrets_dir ~ '/identity_oidc_client_' ~ item.item ~ ' length=48 chars=ascii_letters,digits') }}"
+  register: identity_digest_new
+  changed_when: true
+  loop: "{{ identity_digest_stat.results | rejectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  no_log: true
+
+- name: Authelia | Store new client secret digests on the controller
+  vars:
+    ansible_connection: local
+  ansible.builtin.copy:
+    content: "{{ item.stdout | regex_search('\\$pbkdf2-sha512\\$\\S+') }}"
+    dest: "{{ identity_secrets_dir }}/identity_oidc_client_{{ item.item.item }}.digest"
+    mode: "0600"
+  loop: "{{ identity_digest_new.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.item }}"
+  delegate_to: 127.0.0.1
+  become: true
+  no_log: true
+
+- name: Authelia | Install systemd drop-in
+  ansible.builtin.template:
+    src: authelia-override.conf.j2
+    dest: /etc/systemd/system/authelia.service.d/override.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Authelia
+
+- name: Authelia | Write configuration
+  ansible.builtin.template:
+    src: authelia-configuration.yml.j2
+    dest: /etc/authelia/configuration.yml
+    owner: authelia
+    group: authelia
+    mode: "0440"
+    validate: >-
+      env {{ identity_authelia_secret_env | join(' ') }}
+      /usr/bin/authelia validate-config --config %s
+  diff: false  # the file holds the OIDC signing key
+  notify: Restart Authelia
+
+- name: Authelia | Enable and start
+  ansible.builtin.systemd:
+    name: authelia
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Authelia | Apply pending restarts
+  ansible.builtin.meta: flush_handlers
+
+- name: Authelia | Wait for the health endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ identity_authelia_port }}/api/health"
+    status_code: [200]
+  register: identity_authelia_health
+  until: identity_authelia_health.status == 200
+  retries: 30
+  delay: 2

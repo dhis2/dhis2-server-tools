@@ -65,7 +65,8 @@
     paths: /etc/nginx/conf.d/
     patterns: '*'
     file_type: file
-    excludes: "{{ groups['instances'] | map('extract', hostvars, 'fqdn') | map('default', 'default', true) | map('regex_replace', '^\\s+|\\s+$', '') | unique | map('regex_replace', '^$', 'default') | map('regex_replace', '(.+)', '\\1.conf') | list }}"
+    # Keep the identity role's vhosts (Authelia, LLDAP UI) as well.
+    excludes: "{{ (groups['instances'] | map('extract', hostvars, 'fqdn') | map('default', 'default', true) | map('regex_replace', '^\\s+|\\s+$', '') | unique | map('regex_replace', '^$', 'default') | map('regex_replace', '(.+)', '\\1.conf') | list) + ((groups['identity'] | default([]) | length > 0) | ternary([identity_auth_fqdn | default('') | trim ~ '.conf', identity_users_fqdn | default('') | trim ~ '.conf'], [])) }}"
   register: found_files
 
 - name: Clean /etc/nginx/conf.d/ directory

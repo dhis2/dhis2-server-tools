@@ -1,0 +1,19 @@
+---
+- name: Restart LLDAP
+  ansible.builtin.systemd:
+    name: lldap
+    state: restarted
+    daemon_reload: true
+    enabled: true
+
+- name: Restart Authelia
+  ansible.builtin.systemd:
+    name: authelia
+    state: restarted
+    daemon_reload: true
+    enabled: true
+
+- name: Reload proxy (identity)
+  ansible.builtin.service:
+    name: "{{ identity_proxy_service }}"
+    state: reloaded
