@@ -1,0 +1,104 @@
+# {{ ansible_managed }}
+# Secrets are read from files named by AUTHELIA_*_FILE variables (systemd
+# drop-in). The OIDC signing key has no such variable and is inlined below.
+
+theme: auto
+
+server:
+  address: 'tcp://0.0.0.0:{{ identity_authelia_port }}/'
+  endpoints:
+    authz:
+      auth-request:
+        implementation: 'AuthRequest'
+
+log:
+  level: 'info'
+
+totp:
+  issuer: '{{ identity_auth_fqdn | trim }}'
+
+webauthn:
+  display_name: 'DHIS2 login'
+
+authentication_backend:
+  password_reset:
+    disable: false
+  ldap:
+    implementation: 'lldap'
+    address: 'ldap://127.0.0.1:{{ identity_lldap_ldap_port }}'
+    base_dn: '{{ identity_ldap_base_dn }}'
+    user: 'uid=authelia,ou=people,{{ identity_ldap_base_dn }}'
+
+access_control:
+  default_policy: 'deny'
+  rules:
+    - domain: '{{ identity_users_fqdn | trim }}'
+      subject: 'group:{{ identity_users_ui_group }}'
+      policy: '{{ identity_dhis2_policy }}'
+
+session:
+  name: 'authelia_session'
+  cookies:
+    - domain: '{{ identity_cookie_domain }}'
+      authelia_url: 'https://{{ identity_auth_fqdn | trim }}'
+
+storage:
+  local:
+    path: '{{ identity_authelia_data_dir }}/db.sqlite3'
+
+notifier:
+{% if identity_smtp_address | default('') | length > 0 %}
+  smtp:
+    address: '{{ identity_smtp_address }}'
+{% if identity_smtp_username | default('') | length > 0 %}
+    username: '{{ identity_smtp_username }}'
+{% endif %}
+    sender: '{{ identity_smtp_sender | default("DHIS2 login <" ~ identity_lldap_admin_email ~ ">") }}'
+    identifier: '{{ identity_auth_fqdn | trim }}'
+{% else %}
+  filesystem:
+    filename: '{{ identity_authelia_data_dir }}/notification.txt'
+{% endif %}
+
+{% if identity_oidc_instances | length > 0 %}
+identity_providers:
+  oidc:
+    jwks:
+      - key_id: 'main'
+        algorithm: 'RS256'
+        use: 'sig'
+        key: |
+          {{ lookup('file', identity_oidc_jwks_key_file) | indent(10) }}
+    authorization_policies:
+{% for i in identity_oidc_instances %}
+      instance_{{ i | replace('-', '_') }}:
+        default_policy: 'deny'
+        rules:
+          - policy: '{{ identity_dhis2_policy }}'
+            subject: 'group:{{ identity_instance_group_pattern | replace('{instance}', i) }}'
+{% endfor %}
+    clients:
+{% for i in identity_oidc_instances %}
+{%   set base = hostvars[i]['server_base_url'] | default('') | dhis2_server_base_url(
+        hostvars[i]['fqdn'] | default(''),
+        hostvars[i]['dhis2_base_path'] | default(i, true),
+        hostvars[i]['https_port'] | default(443)) %}
+      - client_id: '{{ i }}'
+        client_name: 'DHIS2 {{ i }}'
+        client_secret: '{{ lookup('file', identity_secrets_dir ~ '/identity_oidc_client_' ~ i ~ '.digest') }}'
+        public: false
+        authorization_policy: 'instance_{{ i | replace('-', '_') }}'
+        consent_mode: 'pre-configured'
+        pre_configured_consent_duration: '1y'
+        redirect_uris:
+          - '{{ base }}/oauth2/code/{{ identity_oidc_provider_id }}'
+        scopes: ['openid', 'profile', 'email', 'groups']
+        response_types: ['code']
+        grant_types: ['authorization_code']
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        token_endpoint_auth_method: 'client_secret_basic'
+{% endfor %}
+{% else %}
+# No [instances] host has oidc_authelia=true yet, so no OIDC provider.
+{% endif %}

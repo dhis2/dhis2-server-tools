@@ -1,0 +1,73 @@
+# {{ ansible_managed }}
+# {{ 'Authelia portal and OIDC provider' if vhost.kind == 'auth' else 'LLDAP web UI, behind Authelia forward auth' }}
+{% set fqdn = vhost.fqdn | trim %}
+{% set upstream = 'http://' ~ identity_host_ip ~ ':' ~ vhost.port %}
+{% set pp = ' proxy_protocol' if use_proxy_protocol | default(false) and ansible_connection == 'lxd' else '' %}
+{% set conf = identity_proxy_conf_dir %}
+
+server {
+  listen 80{{ pp }};
+  server_name {{ fqdn }};
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl{{ pp }};
+  http2 on;
+  server_name {{ fqdn }};
+{% if TLS_TYPE | default('letsencrypt') == 'customssl' %}
+  ssl_certificate /etc/ssl/{{ fqdn }}/customssl.crt;
+  ssl_certificate_key /etc/ssl/{{ fqdn }}/customssl.key;
+{% else %}
+  ssl_certificate /etc/letsencrypt/live/{{ fqdn }}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/{{ fqdn }}/privkey.pem;
+{% endif %}
+  ssl_session_cache shared:SSL:20m;
+  add_header Strict-Transport-Security "max-age=31536000" always;
+{% if pp %}
+  set_real_ip_from {{ proxy_protocol_trusted_cidr | default(lxd_network | default('172.19.0.0/16')) }};
+  real_ip_header proxy_protocol;
+{% endif %}
+{% if vhost.kind == 'auth' %}
+
+  location / {
+    proxy_pass {{ upstream }};
+    include {{ conf }}/proxy_params;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-URI $request_uri;
+  }
+{% else %}
+{% if identity_users_ui_allow | length > 0 %}
+
+  # Only these sources reach the LLDAP UI at all (identity_users_ui_allow).
+{% for src in identity_users_ui_allow %}
+  allow {{ src }};
+{% endfor %}
+  deny all;
+{% endif %}
+
+  # Asks Authelia whether the request carries a valid session.
+  location = /internal/authelia/authz {
+    internal;
+    proxy_pass http://{{ identity_host_ip }}:{{ identity_authelia_port }}/api/authz/auth-request;
+    proxy_set_header X-Original-Method $request_method;
+    proxy_set_header X-Original-URL https://$http_host$request_uri;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Content-Length "";
+    proxy_set_header Connection "";
+    proxy_pass_request_body off;
+  }
+
+  location / {
+    auth_request /internal/authelia/authz;
+    # Unauthenticated: Authelia answers 401 with the portal URL in Location.
+    auth_request_set $redirection_url $upstream_http_location;
+    error_page 401 =302 $redirection_url;
+
+    proxy_pass {{ upstream }};
+    include {{ conf }}/proxy_params;
+    include {{ conf }}/security_headers.conf;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+  }
+{% endif %}
+}

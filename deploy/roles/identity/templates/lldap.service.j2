@@ -1,0 +1,33 @@
+# {{ ansible_managed }}
+[Unit]
+Description=LLDAP user directory
+Documentation=https://github.com/lldap/lldap
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=lldap
+Group=lldap
+UMask=027
+WorkingDirectory={{ identity_lldap_data_dir }}
+Environment=LLDAP_CONFIG_FILE=/etc/lldap/lldap_config.toml
+Environment=LLDAP_JWT_SECRET_FILE=/etc/lldap/secrets/jwt_secret
+Environment=LLDAP_KEY_SEED_FILE=/etc/lldap/secrets/key_seed
+Environment=LLDAP_LDAP_USER_PASS_FILE=/etc/lldap/secrets/admin_password
+ExecStart={{ identity_lldap_dir }}/current/lldap run
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths={{ identity_lldap_data_dir }}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

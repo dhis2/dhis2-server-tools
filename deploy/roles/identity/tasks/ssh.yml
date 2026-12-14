@@ -1,0 +1,12 @@
+---
+# The [identity] host is an existing server reached over ssh. Open ssh before
+# host.yml enables ufw, so the run cannot lock itself out.
+- name: Identity | Allow ssh through the firewall
+  community.general.ufw:
+    rule: allow
+    port: "{{ ansible_port | default('22') }}"
+    proto: tcp
+    comment: ssh
+
+- name: Identity | Common host setup
+  ansible.builtin.include_tasks: host.yml

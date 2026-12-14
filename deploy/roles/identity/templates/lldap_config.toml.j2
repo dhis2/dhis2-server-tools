@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+# Secrets come from LLDAP_*_FILE variables in lldap.service, not from this file.
+
+# LDAP is for the co-located Authelia only: never listen on the network.
+ldap_host = "127.0.0.1"
+ldap_port = {{ identity_lldap_ldap_port }}
+
+# Web UI and GraphQL API, reached by the proxy only (ufw).
+http_host = "0.0.0.0"
+http_port = {{ identity_lldap_http_port }}
+http_url = "https://{{ identity_users_fqdn | trim }}"
+
+ldap_base_dn = "{{ identity_ldap_base_dn }}"
+ldap_user_dn = "{{ identity_lldap_admin_user }}"
+# Used only when LLDAP first creates the admin account.
+ldap_user_email = "{{ identity_lldap_admin_email }}"
+# The built-in admin is Ansible's service account: its password is reset to
+# the controller secret on every start. People get their own accounts in the
+# lldap_admin group instead.
+force_ldap_user_pass_reset = "always"
+
+database_url = "sqlite://{{ identity_lldap_data_dir }}/users.db?mode=rwc"
+assets_path = "{{ identity_lldap_dir }}/current/app"
+
+[healthcheck_options]
+http_host = "127.0.0.1"
+ldap_host = "127.0.0.1"

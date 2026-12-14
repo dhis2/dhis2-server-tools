@@ -1,0 +1,74 @@
+---
+# Identity provider: Authelia (OIDC + forward auth) backed by LLDAP (user
+# directory), both in the single [identity] host. See docs/Identity-Provider.md.
+
+# Public hostnames. Both are required and must sit under identity_cookie_domain.
+# identity_auth_fqdn: auth.example.org      # Authelia portal and OIDC issuer
+# identity_users_fqdn: users.example.org    # LLDAP web UI (admins only)
+
+# Parent domain for the Authelia session cookie. Every host that Authelia
+# protects with forward auth must be under this domain. Default: everything
+# after the first label of identity_auth_fqdn (auth.example.org -> example.org).
+identity_cookie_domain: "{{ identity_auth_fqdn | default('') | regex_replace('^[^.]+\\.', '') }}"
+
+# LDAP base DN. Default is derived from identity_cookie_domain
+# (example.org -> dc=example,dc=org). Do not change it after the first run.
+identity_ldap_base_dn: "{{ identity_cookie_domain.split('.') | map('regex_replace', '^', 'dc=') | join(',') }}"
+
+# LLDAP administrator. The email is set only when LLDAP first creates the
+# account, and the admin needs it to register a second factor in Authelia.
+identity_lldap_admin_user: admin
+identity_lldap_admin_email: "{{ email | default('') }}"
+
+# Email of the "authelia" service account in LLDAP. LLDAP requires a unique
+# email on every user, including service accounts. Nobody needs to read it.
+identity_authelia_service_email: "authelia-service@{{ identity_cookie_domain }}"
+
+# Members of this LLDAP group may open the LLDAP web UI (behind Authelia 2FA).
+identity_users_ui_group: lldap_admin
+
+# LLDAP group per DHIS2 instance with oidc_authelia=true: only its members may
+# sign in to that instance through Authelia. {instance} is the inventory name.
+identity_instance_group_pattern: "dhis2-{instance}"
+
+# Second factor required for DHIS2 sign-in and the LLDAP UI: two_factor | one_factor
+identity_dhis2_policy: two_factor
+
+# Optional source IPs/CIDRs allowed to reach the LLDAP UI at all (empty = any,
+# still behind Authelia 2FA). JSON list, e.g. ["203.0.113.10", "10.0.0.0/24"].
+identity_users_ui_allow: []
+
+# SMTP for password reset and second-factor registration mails. Without
+# identity_smtp_address, Authelia writes mails to a file on the identity host
+# (testing only: users cannot reset passwords or enrol 2FA by themselves).
+# identity_smtp_address: submission://smtp.example.org:587
+# identity_smtp_username: authelia@example.org
+# identity_smtp_sender: "DHIS2 Login <authelia@example.org>"
+# SMTP password: file {{ identity_secrets_dir }}/identity_smtp_password
+
+identity_secrets_dir: /opt/ansible/secrets
+
+# Pinned releases. Update version and checksums together.
+identity_authelia_version: "4.39.28"
+identity_authelia_deb_checksums:
+  amd64: 3fe908dce94f392a38f4cb00a15755c9070a557000eeb16505a83b7449f029a4
+  arm64: 84a707b040da1efc105746876ad285df4cf8ac6a3799dd86ea5fe2d413ffe33b
+
+identity_lldap_version: "0.6.4"
+identity_lldap_checksums:
+  amd64: 6e670c299dfaa8f36ce8e07af39355bddd9ff826c1e433c2380d4bd6283b0290
+  arm64: 76a4ef8959f2d58ab2b35de0378700dd7bbdd64cb658ccda1025f6111a04d3f7
+
+identity_authelia_port: 9091
+identity_lldap_http_port: 17170
+identity_lldap_ldap_port: 3890
+
+# Optional: path on the controller to a PEM CA certificate that DHIS2
+# instances must trust (internal CA, or a local test CA such as mkcert).
+# Needed when the proxy certificate is not from a public CA.
+# identity_ca_cert: /opt/ansible/secrets/rootCA.pem
+
+# Add the auth hostname to /etc/hosts in each OIDC instance, pointing at the
+# proxy. DHIS2 calls the token endpoint server to server; in an LXD setup the
+# public name often does not route back to the host from inside a container.
+identity_instance_hairpin: "{{ ansible_connection == 'lxd' }}"

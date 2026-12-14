@@ -31,6 +31,11 @@
         | select('string') | list | length > 0
     - role: proxy
       tags: [proxy-install]
+    # Authelia + LLDAP single sign-on; runs before create-instance, which
+    # writes the OIDC settings into dhis.conf.
+    - role: identity
+      tags: [identity]
+      when: groups['identity'] | default([]) | length > 0
     - role: monitoring
       tags: monitoring
     - role: create-instance

@@ -1,0 +1,22 @@
+---
+- name: Identity | Install packages
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, ufw]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Only the proxy reaches the two web ports. LDAP (3890) listens on 127.0.0.1
+# and needs no rule.
+- name: Identity | Allow the proxy to reach Authelia and the LLDAP web UI
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.1 | string }}"
+    proto: tcp
+    src: "{{ hostvars[item.0]['service_ip'] | default(hostvars[item.0]['ansible_host']) }}"
+    comment: "{{ 'Authelia' if item.1 == identity_authelia_port else 'LLDAP web UI' }} from the proxy"
+  loop: "{{ groups['web'] | product([identity_authelia_port, identity_lldap_http_port]) | list }}"
+
+- name: Identity | Enable the firewall
+  community.general.ufw:
+    state: enabled

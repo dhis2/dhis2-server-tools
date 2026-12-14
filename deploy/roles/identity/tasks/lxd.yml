@@ -1,0 +1,42 @@
+---
+- name: Identity | Create the identity container
+  vars:
+    ansible_connection: local
+  become: true
+  community.general.lxd_container:
+    name: "{{ inventory_hostname }}"
+    config: "{{ {'boot.autostart.priority': '3', 'user.type': 'identity'} | combine({'limits.memory': lxd_memory_limit} if lxd_memory_limit is defined else {}) }}"
+    state: started
+    profiles: [default]
+    ignore_volatile_options: false
+    wait_for_container: true
+    wait_for_ipv4_addresses: true
+    timeout: 120
+    source:
+      type: image
+      mode: pull
+      server: "{{ lxd_source_server | default('https://cloud-images.ubuntu.com/releases') }}"
+      protocol: "{{ lxd_source_protocol | default('simplestreams') }}"
+      alias: "{{ guest_os }}/{{ guest_os_arch | default('amd64') }}"
+    devices:
+      eth0:
+        nictype: bridged
+        parent: "{{ lxd_bridge_interface | default('lxdbr1') }}"
+        type: nic
+        ipv4.address: "{{ ansible_host | ansible.utils.ipaddr(lxd_network) }}"
+  register: identity_container
+
+- name: Identity | Wait for systemd in the new container
+  ansible.builtin.wait_for:
+    path: /run/systemd/system
+    state: present
+    timeout: 30
+  when: identity_container.changed  # noqa: no-handler  (must run before the next task, not at the end)
+
+- name: Identity | Set the timezone
+  community.general.timezone:
+    name: "{{ timezone }}"
+  when: timezone is defined
+
+- name: Identity | Common host setup
+  ansible.builtin.include_tasks: host.yml

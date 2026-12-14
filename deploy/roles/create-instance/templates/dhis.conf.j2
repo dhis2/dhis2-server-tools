@@ -169,3 +169,22 @@ analytics.connection.username = {{ apache_doris_db_user | default('doris_user') 
 analytics.connection.password = {{ apache_doris_db_password | default(lookup('password', '/opt/ansible/secrets/apache_doris_db_password')) }}
 # END ANSIBLE MANAGED DORIS CONFIG
 {% endif %}
+
+{% if oidc_authelia | default(false) | bool and identity_auth_fqdn | default('') | trim | length > 0 %}
+# BEGIN ANSIBLE MANAGED OIDC CONFIG (identity role, Authelia)
+# Users must exist in DHIS2 with "External authentication only" and an OIDC
+# mapping value equal to their LLDAP username. See docs/Identity-Provider.md.
+oidc.oauth2.login.enabled = on
+oidc.provider.authelia.client_id = {{ inventory_hostname }}
+oidc.provider.authelia.client_secret = {{ lookup('password', (identity_secrets_dir | default('/opt/ansible/secrets')) ~ '/identity_oidc_client_' ~ inventory_hostname ~ ' length=48 chars=ascii_letters,digits') }}
+oidc.provider.authelia.mapping_claim = preferred_username
+oidc.provider.authelia.scopes = openid profile email groups
+oidc.provider.authelia.issuer_uri = https://{{ identity_auth_fqdn | trim }}
+oidc.provider.authelia.authorization_uri = https://{{ identity_auth_fqdn | trim }}/api/oidc/authorization
+oidc.provider.authelia.token_uri = https://{{ identity_auth_fqdn | trim }}/api/oidc/token
+oidc.provider.authelia.user_info_uri = https://{{ identity_auth_fqdn | trim }}/api/oidc/userinfo
+oidc.provider.authelia.jwk_uri = https://{{ identity_auth_fqdn | trim }}/jwks.json
+oidc.provider.authelia.enable_pkce = on
+oidc.provider.authelia.display_alias = {{ oidc_authelia_display_alias | default('Sign in with single sign-on') }}
+# END ANSIBLE MANAGED OIDC CONFIG
+{% endif %}

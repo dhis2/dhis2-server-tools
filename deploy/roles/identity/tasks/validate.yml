@@ -1,0 +1,99 @@
+---
+- name: Identity | Assert exactly one identity host
+  ansible.builtin.assert:
+    that:
+      - groups['identity'] | default([]) | length == 1
+    fail_msg: >-
+      The identity role needs exactly one host in the [identity] group
+      (LLDAP and Authelia run together on it).
+
+- name: Identity | Assert both public hostnames are set
+  ansible.builtin.assert:
+    that:
+      - identity_auth_fqdn | default('') | trim | length > 0
+      - identity_users_fqdn | default('') | trim | length > 0
+      - identity_auth_fqdn | trim != identity_users_fqdn | trim
+    fail_msg: >-
+      Set identity_auth_fqdn (Authelia, e.g. auth.example.org) and
+      identity_users_fqdn (LLDAP web UI, e.g. users.example.org) in [all:vars].
+      Both need DNS records that point at the proxy. Serving them under a
+      sub-path of an instance hostname is not supported yet.
+
+- name: Identity | Assert hostnames sit under the cookie domain
+  ansible.builtin.assert:
+    that:
+      - identity_cookie_domain | length > 0
+      - "'.' in identity_cookie_domain"
+      - (identity_auth_fqdn | trim).endswith('.' ~ identity_cookie_domain)
+      - (identity_users_fqdn | trim).endswith('.' ~ identity_cookie_domain)
+    fail_msg: >-
+      identity_auth_fqdn and identity_users_fqdn must both be subdomains of
+      identity_cookie_domain ({{ identity_cookie_domain }}). Authelia can only
+      protect hosts under its session cookie domain.
+
+- name: Identity | Assert a supported proxy
+  ansible.builtin.assert:
+    that:
+      - proxy | default('nginx') in ['nginx', 'openresty']
+    fail_msg: >-
+      The identity role supports proxy=nginx and proxy=openresty. proxy={{ proxy }}
+      is not supported yet.
+
+- name: Identity | Assert a supported TLS type
+  ansible.builtin.assert:
+    that:
+      - TLS_TYPE | default('letsencrypt') in ['letsencrypt', 'customssl']
+    fail_msg: >-
+      The identity role needs a certificate that browsers and DHIS2 trust:
+      TLS_TYPE=letsencrypt or customssl (a certificate that covers both
+      identity hostnames; for a private CA also set identity_ca_cert).
+      selfsigned breaks the OIDC back channel.
+
+- name: Identity | Assert the LLDAP admin has an email address
+  ansible.builtin.assert:
+    that:
+      - identity_lldap_admin_email | default('') is match('^[^@\s]+@[^@\s]+\.[^@\s]+$')
+    fail_msg: >-
+      Set identity_lldap_admin_email (or email in [all:vars]). The LLDAP admin
+      needs a working address to register a second factor in Authelia.
+
+- name: Identity | Assert OIDC instances have an fqdn
+  ansible.builtin.assert:
+    that:
+      - hostvars[item]['fqdn'] | default('') | trim | length > 0
+    fail_msg: >-
+      {{ item }} has oidc_authelia=true but no fqdn. Authelia needs a fixed
+      https redirect URL for each instance.
+  loop: "{{ identity_oidc_instances }}"
+
+# oidc.provider.<id>.enable_pkce first shipped in DHIS2 2.36.0.
+- name: Identity | Assert OIDC instances run DHIS2 2.36 or later
+  ansible.builtin.assert:
+    that:
+      - (hostvars[item]['dhis2_version'] | default('0') | string | regex_replace('^2\.', '')
+         | regex_search('^[0-9]+') | default('0', true) | int) >= 36
+    fail_msg: >-
+      {{ item }}: oidc_authelia needs dhis2_version 2.36 or later (generic
+      OIDC provider with PKCE in dhis.conf).
+  loop: "{{ identity_oidc_instances }}"
+  when: hostvars[item]['dhis2_war_file'] is not defined
+
+- name: Identity | Warn when mail goes to a file
+  ansible.builtin.debug:
+    msg: >-
+      identity_smtp_address is not set. Authelia writes its mails to
+      /var/lib/authelia/notification.txt on {{ identity_host }}. Users cannot
+      reset passwords or register a second factor by themselves. Use this for
+      testing only.
+  when: identity_smtp_address | default('') | length == 0
+
+- name: Identity | Warn about proxy protocol and the instance hairpin
+  ansible.builtin.debug:
+    msg: >-
+      use_proxy_protocol is on: the proxy expects a PROXY header on 443, so an
+      instance that reaches {{ identity_auth_fqdn }} directly through the
+      /etc/hosts entry cannot complete the OIDC token exchange. Make the name
+      resolve, inside the instances, to the front proxy that adds the header.
+  when:
+    - use_proxy_protocol | default(false) | bool
+    - identity_oidc_instances | length > 0

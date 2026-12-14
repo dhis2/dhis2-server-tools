@@ -43,6 +43,13 @@
         (dhis2_war_file | default('') | string | trim | length > 0)
   tags: [deploy-war]
 
+- name: Let the instance reach Authelia by its public name
+  ansible.builtin.include_tasks: oidc-authelia.yml
+  when:
+    - inventory_hostname in groups['instances']
+    - oidc_authelia | default(false) | bool
+  tags: [deploy-war]
+
 - name: Deploy dhis2 war file
   ansible.builtin.include_tasks:
     file: deploy-war.yml
