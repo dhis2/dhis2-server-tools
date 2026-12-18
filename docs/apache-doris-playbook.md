@@ -21,6 +21,17 @@ automatically by `deploy/dhis2.yml` / `deploy/deploy.sh` as part of the
    dhis  ansible_host=172.19.2.11  database_host=postgres  dhis2_version=2.43  apache_doris_db=doris
    ```
 
+   To add JDBC parameters to the Doris connection URL in `dhis.conf`, for
+   example Doris session variables, set `apache_doris_jdbc_params` on the same
+   host line. Quote the value. A leading `?` is ignored:
+
+   ```ini
+   dhis  ...  apache_doris_db=doris  apache_doris_jdbc_params="useUnicode=true&characterEncoding=UTF-8&useSSL=false&sessionVariables=disable_join_reorder=true,batch_size=1024"
+   ```
+
+   `dhis.conf` is generated from a template on every run, so parameters added
+   to the URL by hand are lost on the next deploy.
+
 3. Run the normal deploy:
 
    ```bash
