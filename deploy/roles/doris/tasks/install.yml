@@ -31,7 +31,7 @@
     reload: true
   when: is_doris_host
 
-# Needed for doris_build_variant (ansible_flags) and doris_fe_heap_mb /
+# Needed for doris_fe_heap_mb /
 # doris_be_mem_limit_mb (ansible_memtotal_mb) in defaults/main.yml. Harmless to
 # re-gather if ssh.yml already ran "Get host facts" on this same host.
 - name: Gather Doris host facts
@@ -39,6 +39,15 @@
     gather_subset:
       - hardware
       - "!min"
+  when: is_doris_host
+
+# Sets doris_build_variant in defaults/main.yml. rc 0 = avx2 found, 1 = not
+# found; anything else (no /proc/cpuinfo) is a real error.
+- name: Detect AVX2 support
+  ansible.builtin.command: grep -qw avx2 /proc/cpuinfo
+  register: doris_avx2_check
+  changed_when: false
+  failed_when: doris_avx2_check.rc not in [0, 1]
   when: is_doris_host
 
 - name: Install Java 17 runtime

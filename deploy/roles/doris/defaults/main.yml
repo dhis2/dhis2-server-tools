@@ -8,8 +8,11 @@ java_home: "/usr/lib/jvm/java-17-openjdk-amd64"
 # qemu64 model, pre-Haswell hardware) BE dies with SIGILL the instant it
 # starts, while FE - being Java - starts fine, so the symptom is a registered
 # backend stuck at "not alive". Apache ships a noavx2 build for those hosts;
-# pick it from the target's CPU flags, gathered in install.yml.
-doris_build_variant: "{{ '' if 'avx2' in (ansible_flags | default([])) else '-noavx2' }}"
+# pick it from /proc/cpuinfo, read by "Detect AVX2 support" in install.yml.
+# Ansible gathers no CPU-flags fact (there is no ansible_flags), so the flags
+# must be read directly. If the check has not run, assume no AVX2: the noavx2
+# build is slower but starts on any x86-64 CPU.
+doris_build_variant: "{{ '' if (doris_avx2_check.rc | default(1)) == 0 else '-noavx2' }}"
 doris_tarball: "apache-doris-{{ doris_version }}-bin-x64{{ doris_build_variant }}.tar.gz"
 doris_download_url: "https://apache-doris-releases.oss-accelerate.aliyuncs.com/{{ doris_tarball }}"
 
