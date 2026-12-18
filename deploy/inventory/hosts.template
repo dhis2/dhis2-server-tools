@@ -34,6 +34,9 @@ dhis  ansible_host=172.19.2.11  database_host=postgres  dhis2_version=2.42 proxy
 # in: add a host below, then set apache_doris_db=<this group's hostname> on
 # the relevant [instances] host above. LXD-managed hosts only for now.
 # EXAMPLE: doris  ansible_host=172.19.2.43  lxd_memory_limit=44GB  doris_fe_heap_size=8192m  doris_be_mem_limit=32G
+# Optional JDBC URL parameters for the Doris connection, set on the [instances] host
+# (quote the value; a leading '?' is ignored). EXAMPLE:
+#   apache_doris_jdbc_params="useUnicode=true&characterEncoding=UTF-8&useSSL=false&sessionVariables=disable_join_reorder=true,batch_size=1024"
 [apache_doris]
 
 
