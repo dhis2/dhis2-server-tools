@@ -197,7 +197,10 @@ instance and put the person's LLDAP email in the OIDC mapping value. Email is
 easier when the same person has different usernames on different DHIS2
 instances. Before you use it, make sure that users cannot change their own
 email in LLDAP: a user who sets their email to an address that is mapped in
-DHIS2 can sign in as that DHIS2 user.
+DHIS2 can sign in as that DHIS2 user. By default only members of
+`identity_users_ui_group` can open the LLDAP UI, and LLDAP itself listens on
+127.0.0.1 only, so ordinary users cannot change any of their details. Keep it
+that way if you match on email.
 
 ## First login
 
