@@ -173,7 +173,8 @@ analytics.connection.password = {{ apache_doris_db_password | default(lookup('pa
 {% if oidc_authelia | default(false) | bool and identity_auth_fqdn | default('') | trim | length > 0 %}
 # BEGIN ANSIBLE MANAGED OIDC CONFIG (identity role, Authelia)
 # Users must exist in DHIS2 with "External authentication only" and an OIDC
-# mapping value equal to their LLDAP username. See docs/Identity-Provider.md.
+# mapping value equal to their LLDAP username (or email, with
+# oidc_authelia_mapping_claim=email). See docs/Identity-Provider.md.
 oidc.oauth2.login.enabled = on
 oidc.provider.authelia.client_id = {{ oidc_authelia_client_id | default(inventory_hostname) }}
 {% if oidc_authelia_client_secret | default('') | length > 0 %}
@@ -181,7 +182,7 @@ oidc.provider.authelia.client_secret = {{ oidc_authelia_client_secret }}
 {% else %}
 oidc.provider.authelia.client_secret = {{ lookup('password', (identity_secrets_dir | default('/opt/ansible/secrets')) ~ '/identity_oidc_client_' ~ inventory_hostname ~ ' length=48 chars=ascii_letters,digits') }}
 {% endif %}
-oidc.provider.authelia.mapping_claim = preferred_username
+oidc.provider.authelia.mapping_claim = {{ oidc_authelia_mapping_claim | default('preferred_username', true) | trim }}
 oidc.provider.authelia.scopes = openid profile email groups
 oidc.provider.authelia.issuer_uri = https://{{ identity_auth_fqdn | trim }}
 oidc.provider.authelia.authorization_uri = https://{{ identity_auth_fqdn | trim }}/api/oidc/authorization

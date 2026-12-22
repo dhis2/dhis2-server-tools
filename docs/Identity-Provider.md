@@ -192,6 +192,13 @@ DHIS2 does not create users at first login. Each person needs a DHIS2 user
 with **External authentication only (OpenID or LDAP)** turned on and the
 **OIDC mapping value** set to their LLDAP username.
 
+To match on email instead, set `oidc_authelia_mapping_claim=email` on the
+instance and put the person's LLDAP email in the OIDC mapping value. Email is
+easier when the same person has different usernames on different DHIS2
+instances. Before you use it, make sure that users cannot change their own
+email in LLDAP: a user who sets their email to an address that is mapped in
+DHIS2 can sign in as that DHIS2 user.
+
 ## First login
 
 Before the first run, set `identity_lldap_admin_email` to an address that no
