@@ -97,6 +97,7 @@ wireguard_enabled=false
 # single sign-on, used when [identity] has a host (see docs/Identity-Provider.md)
 # identity_auth_fqdn=auth.example.org
 # identity_users_fqdn=users.example.org
+# identity_lldap_admin_email=idp-admin@example.org   # not a personal address: emails must be unique in LLDAP
 # identity_smtp_address=submission://smtp.example.org:587
 # identity_smtp_username=authelia@example.org
 # SMTP password: file /opt/ansible/secrets/identity_smtp_password

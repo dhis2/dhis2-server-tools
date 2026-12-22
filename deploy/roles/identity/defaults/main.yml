@@ -17,6 +17,9 @@ identity_ldap_base_dn: "{{ identity_cookie_domain.split('.') | map('regex_replac
 
 # LLDAP administrator. The email is set only when LLDAP first creates the
 # account, and the admin needs it to register a second factor in Authelia.
+# Use an address no person needs for their own account (a team mailbox):
+# LLDAP requires unique emails, so the default (email) blocks the admin's
+# personal account.
 identity_lldap_admin_user: admin
 identity_lldap_admin_email: "{{ email | default('') }}"
 

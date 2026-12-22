@@ -185,6 +185,14 @@ with **External authentication only (OpenID or LDAP)** turned on and the
 
 ## First login
 
+Before the first run, set `identity_lldap_admin_email` to an address that no
+person will use for their own account, such as a team mailbox. LLDAP needs a
+unique email on every user, and the default (`email` from `[all:vars]`) is
+usually the admin's personal address, which then cannot be used for their
+own account. LLDAP sets this email only when it creates `admin`. If you
+missed it, change the email of `admin` in the LLDAP UI. Ansible does not
+reset it.
+
 1. Read the admin password on the controller:
    `/opt/ansible/secrets/identity_lldap_admin_password`.
 2. Open `https://<identity_users_fqdn>`. Authelia asks for the username
