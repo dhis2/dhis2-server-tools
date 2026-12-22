@@ -190,5 +190,11 @@ oidc.provider.authelia.user_info_uri = https://{{ identity_auth_fqdn | trim }}/a
 oidc.provider.authelia.jwk_uri = https://{{ identity_auth_fqdn | trim }}/jwks.json
 oidc.provider.authelia.enable_pkce = on
 oidc.provider.authelia.display_alias = {{ oidc_authelia_display_alias | default('Sign in with single sign-on') }}
+{% if oidc_authelia_login_image | default('') | trim | length > 0 %}
+oidc.provider.authelia.login_image = {{ oidc_authelia_login_image | trim }}
+{% endif %}
+{% if oidc_authelia_login_image_padding | default('') | trim | length > 0 %}
+oidc.provider.authelia.login_image_padding = {{ oidc_authelia_login_image_padding | trim }}
+{% endif %}
 # END ANSIBLE MANAGED OIDC CONFIG
 {% endif %}

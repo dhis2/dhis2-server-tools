@@ -1,6 +1,10 @@
 ---
 - name: Download dhis2 releases.json file
   delegate_to: localhost
+  # The pre-install play sets this for 127.0.0.1, but --limit can skip that
+  # play; [all:vars] ansible_connection=lxd would then run it in a container.
+  vars:
+    ansible_connection: local
   run_once: true
   become: false
   ansible.builtin.get_url:

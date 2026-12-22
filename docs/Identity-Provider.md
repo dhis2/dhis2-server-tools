@@ -177,7 +177,11 @@ as the redirect URL, and Authelia refuses any other.
   that instance through Authelia.
 - Writes the `oidc.provider.authelia.*` settings to `dhis.conf`, with
   `mapping_claim = preferred_username` (the LLDAP username). DHIS2 then shows a
-  **Sign in with single sign-on** button on its login page.
+  **Sign in with single sign-on** button on its login page. To change the
+  button, set `oidc_authelia_display_alias`, `oidc_authelia_login_image` (a
+  URL or a path relative to the login page) and
+  `oidc_authelia_login_image_padding` (for example `0px 4px`). Without a
+  login image, DHIS2 may show a broken image on the button.
 - Adds the Authelia hostname to `/etc/hosts` in the instance container,
   pointing at the proxy (LXD, identity host in the same inventory). DHIS2
   calls Authelia server to server, and the public name often does not route
