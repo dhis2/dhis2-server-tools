@@ -52,6 +52,11 @@ identity_smtp_address=submission://smtp.example.org:587
 identity_smtp_username=authelia@example.org
 ```
 
+The scheme sets the TLS mode: `submission://` for STARTTLS on 587 (or 2587),
+`submissions://` for TLS from the first byte on 465 (or 2465). DHIS2's single
+TLS setting does not map one to one: check the port. Amazon SES works with its
+SMTP credentials; the sender must be a verified SES identity.
+
 Write the SMTP password to `/opt/ansible/secrets/identity_smtp_password` on the
 controller (mode 0600). Without `identity_smtp_address`, Authelia writes its
 mails to `/var/lib/authelia/notification.txt` on the identity host. That is for

@@ -109,6 +109,20 @@
   loop: "{{ identity_oidc_instances }}"
   when: hostvars[item]['dhis2_war_file'] is not defined
 
+# submission:// = STARTTLS (587, 2587), submissions:// = TLS from the first
+# byte (465, 2465). A mismatch makes Authelia fail its startup check
+# ("first record does not look like a TLS handshake") and stay down.
+- name: Identity | Assert the SMTP scheme matches the port
+  ansible.builtin.assert:
+    that:
+      - not (identity_smtp_address is match('^submissions://.*:(25|587|2587)$'))
+      - not (identity_smtp_address is match('^(submission|smtp)://.*:(465|2465)$'))
+    fail_msg: >-
+      identity_smtp_address={{ identity_smtp_address }}: the scheme does not
+      match the port. Use submission:// with 587 or 2587 (STARTTLS) and
+      submissions:// with 465 or 2465 (TLS from the start).
+  when: identity_smtp_address | default('') | length > 0
+
 - name: Identity | Warn when mail goes to a file
   ansible.builtin.debug:
     msg: >-
