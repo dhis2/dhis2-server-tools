@@ -116,8 +116,7 @@ On the edge, one server block for both names (OpenResty or nginx):
 
 ```nginx
 server {
-  listen 443 ssl;
-  http2 on;
+  listen 443 ssl http2;   # nginx 1.25.1 and later also accept: listen 443 ssl; http2 on;
   server_name auth.example.org users.example.org;
   ssl_certificate     /path/to/certificate;   # covers both names
   ssl_certificate_key /path/to/key;
