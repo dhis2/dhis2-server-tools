@@ -2,11 +2,31 @@
 # {{ 'Authelia portal and OIDC provider' if vhost.kind == 'auth' else 'LLDAP web UI, behind Authelia forward auth' }}
 {% set fqdn = vhost.fqdn | trim %}
 {% set upstream = 'http://' ~ identity_host_ip ~ ':' ~ vhost.port %}
-{% set pp = ' proxy_protocol' if use_proxy_protocol | default(false) and ansible_connection == 'lxd' else '' %}
+{% set edge = identity_behind_edge | default(false) | bool %}
+{% set pp = ' proxy_protocol' if (not edge) and use_proxy_protocol | default(false) and ansible_connection == 'lxd' else '' %}
 {% set conf = identity_proxy_conf_dir %}
+{% if edge %}
+{#- Behind an edge proxy: the edge ends TLS and sends plain HTTP. The browser
+    always used https, so say so to Authelia (session cookie, redirects). -#}
+{% set xfp = 'https' %}
+
+# Behind the edge proxy ({{ identity_edge_trusted_ip_list | join(', ') }}),
+# which ends TLS. Plain HTTP only, no redirect.
+server {
+  listen {{ http_port | default('80') }};
+  server_name {{ fqdn }};
+
+  # Client address as the edge saw it (last X-Forwarded-For entry), trusted
+  # only from the edge.
+{% for ip in identity_edge_trusted_ip_list %}
+  set_real_ip_from {{ ip }};
+{% endfor %}
+  real_ip_header X-Forwarded-For;
+{% else %}
+{% set xfp = '$scheme' %}
 
 server {
-  listen 80{{ pp }};
+  listen {{ http_port | default('80') }}{{ pp }};
   server_name {{ fqdn }};
   return 301 https://$host$request_uri;
 }
@@ -28,13 +48,19 @@ server {
   set_real_ip_from {{ proxy_protocol_trusted_cidr | default(lxd_network | default('172.19.0.0/16')) }};
   real_ip_header proxy_protocol;
 {% endif %}
+{% endif %}
 {% if vhost.kind == 'auth' %}
 
   location / {
     proxy_pass {{ upstream }};
-    include {{ conf }}/proxy_params;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto {{ xfp }};
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header X-Forwarded-URI $request_uri;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
   }
 {% else %}
 {% if identity_users_ui_allow | length > 0 %}
@@ -65,9 +91,16 @@ server {
     error_page 401 =302 $redirection_url;
 
     proxy_pass {{ upstream }};
-    include {{ conf }}/proxy_params;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto {{ xfp }};
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
     include {{ conf }}/security_headers.conf;
+{% if not edge %}
     add_header Strict-Transport-Security "max-age=31536000" always;
+{% endif %}
   }
 {% endif %}
 }

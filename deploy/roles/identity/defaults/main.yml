@@ -71,4 +71,39 @@ identity_lldap_ldap_port: 3890
 # Add the auth hostname to /etc/hosts in each OIDC instance, pointing at the
 # proxy. DHIS2 calls the token endpoint server to server; in an LXD setup the
 # public name often does not route back to the host from inside a container.
-identity_instance_hairpin: "{{ ansible_connection == 'lxd' }}"
+# Only when the identity host is in the same inventory: an instance that uses
+# an identity server elsewhere must not point the name at its own proxy (set
+# identity_auth_ip on it instead, if the public name does not route).
+identity_instance_hairpin: "{{ ansible_connection == 'lxd' and (groups['identity'] | default([]) | length > 0) }}"
+
+# --- Standalone identity server behind an edge proxy ------------------------
+# The edge ends TLS (it holds the certificate for both identity hostnames) and
+# forwards plain HTTP, e.g. over WireGuard, to this server. The identity
+# vhosts then listen on http_port only, trust X-Forwarded-For from the edge
+# and tell Authelia the original scheme was https. No certificate is needed
+# here. The server must not run DHIS2 instances. See docs/Identity-Provider.md.
+identity_behind_edge: false
+
+# Addresses the edge connects from (its WireGuard address). Only these may
+# set the client IP through X-Forwarded-For. Required with identity_behind_edge.
+# JSON list or comma-separated, e.g. ["10.98.0.1"].
+identity_edge_trusted_ips: []
+
+# LXD only: the host address the edge connects to (e.g. this host's WireGuard
+# address 10.98.0.3). The HTTP port forward into the proxy container listens
+# on this address only, and no forward is made on the host's default address,
+# so the plain-HTTP vhosts are not reachable from the local network.
+identity_edge_listen_address: ""
+
+# --- OIDC clients for DHIS2 instances in other inventories ------------------
+# Each entry gets an Authelia OIDC client (client_id = name) and an LLDAP
+# group (identity_instance_group_pattern). base_url is the instance's public
+# URL without a trailing slash; the redirect URL is <base_url>/oauth2/code/authelia.
+# The client secret is written to identity_secrets_dir/identity_oidc_client_<name>
+# on this controller: copy it to the instance's inventory as
+# oidc_authelia_client_secret (ansible-vault). Put the list in a YAML vars file
+# (inventory/group_vars/all/), not in the INI [all:vars] section.
+# identity_oidc_clients:
+#   - name: mbdrtrain
+#     base_url: https://mbdr.example.org/train
+identity_oidc_clients: []

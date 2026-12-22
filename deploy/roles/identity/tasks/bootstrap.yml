@@ -1,6 +1,6 @@
 ---
 # Creates, through the LLDAP GraphQL API on the identity host itself:
-#   - one group per OIDC instance (identity_instance_group_pattern)
+#   - one group per OIDC client (identity_instance_group_pattern)
 #   - the "authelia" service account, in lldap_password_manager so Authelia
 #     can reset user passwords (that group cannot touch lldap_admin members)
 # Never deletes users or groups.
@@ -26,7 +26,7 @@
     identity_lldap_api: "http://127.0.0.1:{{ identity_lldap_http_port }}/api/graphql"
     identity_lldap_token: "{{ identity_lldap_login.json.token }}"
     identity_wanted_groups: >-
-      {{ identity_oidc_instances | map('regex_replace', '^(.*)$', identity_instance_group_pattern | replace('{instance}', '\1')) | list }}
+      {{ identity_oidc_client_list | map(attribute='name') | map('regex_replace', '^(.*)$', identity_instance_group_pattern | replace('{instance}', '\1')) | list }}
   no_log: true
 
 - name: LLDAP bootstrap | Read groups and the service account

@@ -15,8 +15,11 @@
       LLDAP web UI.
   when: identity_auth_request_module.rc != 0
 
+# Behind an edge proxy the edge holds the certificates: none here.
 - name: Identity proxy | Get Let's Encrypt certificates
-  when: TLS_TYPE | default('letsencrypt') == 'letsencrypt'
+  when:
+    - not (identity_behind_edge | bool)
+    - TLS_TYPE | default('letsencrypt') == 'letsencrypt'
   block:
     - name: Identity proxy | Install certbot
       ansible.builtin.apt:
@@ -47,7 +50,9 @@
         job: certbot renew --standalone --pre-hook="service {{ proxy }} stop" --post-hook="service {{ proxy }} start"
 
 - name: Identity proxy | Install the custom certificate
-  when: TLS_TYPE | default('letsencrypt') == 'customssl'
+  when:
+    - not (identity_behind_edge | bool)
+    - TLS_TYPE | default('letsencrypt') == 'customssl'
   block:
     - name: Identity proxy | Create certificate directories
       ansible.builtin.file:

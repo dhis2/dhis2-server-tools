@@ -14,6 +14,38 @@ identity_oidc_instances: >-
   {%- endfor -%}
   {{ out }}
 
+# All OIDC clients: instances in this inventory plus identity_oidc_clients.
+# Each item: {name, base_url, local}. INI [all:vars] values arrive as strings,
+# hence the from_json.
+identity_oidc_client_list: >-
+  {%- set out = [] -%}
+  {%- for h in identity_oidc_instances -%}
+  {%- set _ = out.append({
+        'name': h,
+        'local': true,
+        'base_url': hostvars[h]['server_base_url'] | default('') | dhis2_server_base_url(
+          hostvars[h]['fqdn'] | default(''),
+          hostvars[h]['dhis2_base_path'] | default(h, true),
+          hostvars[h]['https_port'] | default(443))}) -%}
+  {%- endfor -%}
+  {%- set ext = identity_oidc_clients | default([]) -%}
+  {%- if ext is string -%}{%- set ext = (ext | trim or '[]') | from_json -%}{%- endif -%}
+  {%- for c in ext -%}
+  {%- set _ = out.append({
+        'name': c.name | default('') | string | trim,
+        'local': false,
+        'base_url': c.base_url | default('') | string | trim | regex_replace('/+$', '')}) -%}
+  {%- endfor -%}
+  {{ out }}
+
+# identity_edge_trusted_ips as a list (JSON list, YAML list or comma-separated).
+identity_edge_trusted_ip_list: >-
+  {%- set v = identity_edge_trusted_ips | default([]) -%}
+  {%- if v is string -%}
+  {%-   set v = (v | from_json) if (v | trim).startswith('[') else (v.split(',') | map('trim') | select | list) -%}
+  {%- endif -%}
+  {{ v }}
+
 identity_deb_arch: "{{ guest_os_arch | default('amd64') }}"
 identity_lldap_asset: "{{ 'aarch64' if identity_deb_arch == 'arm64' else 'amd64' }}-lldap"
 

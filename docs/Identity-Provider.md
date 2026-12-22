@@ -60,6 +60,111 @@ testing only.
 Run `ansible-playbook dhis2.yml` or only this role with
 `ansible-playbook dhis2.yml --tags identity,create-instance`.
 
+## Standalone identity server behind an edge proxy
+
+The identity server can run on its own host, with DHIS2 instances on other
+servers (in other inventories) signing in through it. This layout fits an edge
+proxy that ends TLS for every public hostname and forwards plain HTTP to the
+servers behind it over a private link such as WireGuard:
+
+```
+browser ──TLS──> edge (certificate for auth and users) ──HTTP over WireGuard──> identity server proxy ──> Authelia / LLDAP
+DHIS2 servers ──TLS──> edge ──> same path   (token, userinfo, JWKS)
+```
+
+Inventory of the identity server (no `[instances]`, no `[databases]`):
+
+```ini
+[web]
+proxy  ansible_host=172.19.2.2
+
+[identity]
+idp  ansible_host=172.19.2.40
+
+[all:vars]
+proxy=nginx
+identity_auth_fqdn=auth.example.org
+identity_users_fqdn=users.example.org
+identity_behind_edge=true
+identity_edge_trusted_ips=10.98.0.1         # the edge, as this server sees it
+identity_edge_listen_address=10.98.0.3      # this server's address on the edge link
+```
+
+And in `inventory/group_vars/all/identity.yml` (a list does not work in the
+INI `[all:vars]` section), one entry per DHIS2 instance on another server:
+
+```yaml
+identity_oidc_clients:
+  - name: mbdrtrain                        # client_id, and LLDAP group dhis2-mbdrtrain
+    base_url: https://mbdr.example.org/train  # the instance's public URL
+```
+
+With `identity_behind_edge=true`:
+
+- The identity vhosts listen on the HTTP port only, with no certificate and no
+  redirect. They take the client address from `X-Forwarded-For`, but only from
+  `identity_edge_trusted_ips`, and tell Authelia that the browser used https.
+- The host publishes the proxy container's HTTP port only on
+  `identity_edge_listen_address`. It makes no port forward on the host's
+  default address, so the plain-HTTP vhosts are not reachable from the local
+  network. Set up the link to the edge (WireGuard) before you run the
+  playbook. If the host was installed before without this setting, remove the
+  old forward: `lxc network forward delete lxdbr1 <default address>`.
+- `TLS_TYPE` is not used on this server.
+
+On the edge, one server block for both names (OpenResty or nginx):
+
+```nginx
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name auth.example.org users.example.org;
+  ssl_certificate     /path/to/certificate;   # covers both names
+  ssl_certificate_key /path/to/key;
+
+  location / {
+    proxy_pass http://10.98.0.3;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+  }
+}
+```
+
+Keep the `Host` header: the identity server picks the vhost by name.
+
+### Connecting a DHIS2 instance on another server
+
+1. Add the instance to `identity_oidc_clients` on the identity server and run
+   `ansible-playbook dhis2.yml --tags identity`. The run names the secret file
+   for each client: `/opt/ansible/secrets/identity_oidc_client_<name>`.
+2. In the instance's own inventory, set (secret encrypted with ansible-vault,
+   see [Ansible-Vault.md](Ansible-Vault.md)):
+
+   ```ini
+   mbdrtrain  ansible_host=172.19.2.11  fqdn=mbdr.example.org  dhis2_base_path=train  oidc_authelia=true  oidc_authelia_client_id=mbdrtrain
+   ```
+
+   and in `host_vars/mbdrtrain/vault.yml`:
+
+   ```yaml
+   oidc_authelia_client_secret: "<contents of identity_oidc_client_mbdrtrain>"
+   identity_auth_fqdn: auth.example.org
+   # Only if the public name does not route from inside the instance:
+   # identity_auth_ip: 172.16.60.3   # the edge's internal address
+   ```
+
+3. Run `ansible-playbook dhis2.yml --tags create-instance` on that server. The
+   instance must reach `https://auth.example.org` and trust its certificate.
+   Test from inside the instance:
+   `curl -sS https://auth.example.org/.well-known/openid-configuration`.
+
+The `base_url` in `identity_oidc_clients` must match the instance's public
+URL exactly, including the path: DHIS2 sends `<base_url>/oauth2/code/authelia`
+as the redirect URL, and Authelia refuses any other.
+
 ## What `oidc_authelia=true` does on an instance
 
 - Registers an OIDC client in Authelia, named after the instance. Its redirect
@@ -70,8 +175,10 @@ Run `ansible-playbook dhis2.yml` or only this role with
   `mapping_claim = preferred_username` (the LLDAP username). DHIS2 then shows a
   **Sign in with single sign-on** button on its login page.
 - Adds the Authelia hostname to `/etc/hosts` in the instance container,
-  pointing at the proxy (LXD only). DHIS2 calls Authelia server to server, and
-  the public name often does not route back into the host from a container.
+  pointing at the proxy (LXD, identity host in the same inventory). DHIS2
+  calls Authelia server to server, and the public name often does not route
+  back into the host from a container. With `identity_auth_ip` set, the entry
+  points at that address instead (for example an edge proxy).
 
 DHIS2 does not create users at first login. Each person needs a DHIS2 user
 with **External authentication only (OpenID or LDAP)** turned on and the

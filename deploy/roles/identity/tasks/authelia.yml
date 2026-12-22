@@ -62,7 +62,7 @@
   ansible.builtin.stat:
     path: "{{ identity_secrets_dir }}/identity_oidc_client_{{ item }}.digest"
   register: identity_digest_stat
-  loop: "{{ identity_oidc_instances }}"
+  loop: "{{ identity_oidc_client_list | map(attribute='name') | list }}"
   delegate_to: 127.0.0.1
   become: true
 
@@ -139,3 +139,16 @@
   until: identity_authelia_health.status == 200
   retries: 30
   delay: 2
+
+# Instances in other inventories need the plaintext client secret in their
+# own inventory (oidc_authelia_client_secret). Name the files, not the values.
+- name: Authelia | Show where external client secrets are
+  ansible.builtin.debug:
+    msg: >-
+      OIDC client {{ item.name }} ({{ item.base_url }}): copy the secret in
+      {{ identity_secrets_dir }}/identity_oidc_client_{{ item.name }} on the
+      controller to that instance's inventory as oidc_authelia_client_secret
+      (ansible-vault encrypted), with oidc_authelia_client_id={{ item.name }}.
+  loop: "{{ identity_oidc_client_list | rejectattr('local') | list }}"
+  loop_control:
+    label: "{{ item.name }}"

@@ -40,6 +40,7 @@
       is not supported yet.
 
 - name: Identity | Assert a supported TLS type
+  when: not (identity_behind_edge | bool)
   ansible.builtin.assert:
     that:
       - TLS_TYPE | default('letsencrypt') in ['letsencrypt', 'customssl']
@@ -48,6 +49,36 @@
       TLS_TYPE=letsencrypt or customssl (a certificate that covers both
       identity hostnames; for a private CA also set identity_ca_cert).
       selfsigned breaks the OIDC back channel.
+
+- name: Identity | Assert the edge settings (identity_behind_edge)
+  when: identity_behind_edge | bool
+  ansible.builtin.assert:
+    that:
+      - identity_edge_trusted_ip_list | length > 0
+      - identity_edge_trusted_ip_list | map('ansible.utils.ipaddr') | select | list | length
+        == identity_edge_trusted_ip_list | length
+      - ansible_connection != 'lxd' or (identity_edge_listen_address | default('') | ansible.utils.ipaddr('bool'))
+      - groups['instances'] | default([]) | length == 0
+    fail_msg: >-
+      identity_behind_edge=true needs identity_edge_trusted_ips (the edge's
+      address, e.g. ["10.98.0.1"]), identity_edge_listen_address on LXD (this
+      host's address on the edge link, e.g. 10.98.0.3), and no [instances]:
+      the server then serves only the identity vhosts, over plain HTTP.
+
+- name: Identity | Assert OIDC client names and URLs
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[a-z0-9][a-z0-9_-]*$')
+      - item.base_url is match('^https://[^/\s]+(/\S*)?$')
+      - identity_oidc_client_list | selectattr('name', 'equalto', item.name) | list | length == 1
+    fail_msg: >-
+      OIDC client "{{ item.name }}": the name must be unique and use only
+      lowercase letters, digits, - and _ (it is the client_id and part of the
+      LLDAP group name), and base_url ({{ item.base_url }}) must be the
+      instance's public https URL.
+  loop: "{{ identity_oidc_client_list }}"
+  loop_control:
+    label: "{{ item.name }}"
 
 - name: Identity | Assert the LLDAP admin has an email address
   ansible.builtin.assert:
@@ -95,5 +126,6 @@
       /etc/hosts entry cannot complete the OIDC token exchange. Make the name
       resolve, inside the instances, to the front proxy that adds the header.
   when:
+    - not (identity_behind_edge | bool)
     - use_proxy_protocol | default(false) | bool
     - identity_oidc_instances | length > 0

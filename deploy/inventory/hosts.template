@@ -100,6 +100,10 @@ wireguard_enabled=false
 # identity_smtp_address=submission://smtp.example.org:587
 # identity_smtp_username=authelia@example.org
 # SMTP password: file /opt/ansible/secrets/identity_smtp_password
+# standalone identity server behind an edge proxy that ends TLS:
+# identity_behind_edge=true
+# identity_edge_trusted_ips=10.98.0.1
+# identity_edge_listen_address=10.98.0.3
 
 # alerting (infra alerts need server_monitoring=grafana; see docs/alerting.md)
 # alerting_enabled=false

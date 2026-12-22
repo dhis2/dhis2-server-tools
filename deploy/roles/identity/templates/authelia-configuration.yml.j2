@@ -60,7 +60,7 @@ notifier:
     filename: '{{ identity_authelia_data_dir }}/notification.txt'
 {% endif %}
 
-{% if identity_oidc_instances | length > 0 %}
+{% if identity_oidc_client_list | length > 0 %}
 identity_providers:
   oidc:
     jwks:
@@ -70,28 +70,24 @@ identity_providers:
         key: |
           {{ lookup('file', identity_oidc_jwks_key_file) | indent(10) }}
     authorization_policies:
-{% for i in identity_oidc_instances %}
-      instance_{{ i | replace('-', '_') }}:
+{% for c in identity_oidc_client_list %}
+      instance_{{ c.name | replace('-', '_') }}:
         default_policy: 'deny'
         rules:
           - policy: '{{ identity_dhis2_policy }}'
-            subject: 'group:{{ identity_instance_group_pattern | replace('{instance}', i) }}'
+            subject: 'group:{{ identity_instance_group_pattern | replace('{instance}', c.name) }}'
 {% endfor %}
     clients:
-{% for i in identity_oidc_instances %}
-{%   set base = hostvars[i]['server_base_url'] | default('') | dhis2_server_base_url(
-        hostvars[i]['fqdn'] | default(''),
-        hostvars[i]['dhis2_base_path'] | default(i, true),
-        hostvars[i]['https_port'] | default(443)) %}
-      - client_id: '{{ i }}'
-        client_name: 'DHIS2 {{ i }}'
-        client_secret: '{{ lookup('file', identity_secrets_dir ~ '/identity_oidc_client_' ~ i ~ '.digest') }}'
+{% for c in identity_oidc_client_list %}
+      - client_id: '{{ c.name }}'
+        client_name: 'DHIS2 {{ c.name }}'
+        client_secret: '{{ lookup('file', identity_secrets_dir ~ '/identity_oidc_client_' ~ c.name ~ '.digest') }}'
         public: false
-        authorization_policy: 'instance_{{ i | replace('-', '_') }}'
+        authorization_policy: 'instance_{{ c.name | replace('-', '_') }}'
         consent_mode: 'pre-configured'
         pre_configured_consent_duration: '1y'
         redirect_uris:
-          - '{{ base }}/oauth2/code/{{ identity_oidc_provider_id }}'
+          - '{{ c.base_url }}/oauth2/code/{{ identity_oidc_provider_id }}'
         scopes: ['openid', 'profile', 'email', 'groups']
         response_types: ['code']
         grant_types: ['authorization_code']
@@ -100,5 +96,6 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic'
 {% endfor %}
 {% else %}
-# No [instances] host has oidc_authelia=true yet, so no OIDC provider.
+# No OIDC clients yet (no instance with oidc_authelia=true and no
+# identity_oidc_clients), so no OIDC provider.
 {% endif %}
