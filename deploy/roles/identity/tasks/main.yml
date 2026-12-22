@@ -1,0 +1,51 @@
+---
+# Runs on every host of the "DHIS2 setup" play. Each step filters itself to the
+# host it concerns: the controller (secrets), the [identity] host (LLDAP and
+# Authelia) and the [web] host (vhosts and TLS). Instances get their dhis.conf
+# OIDC block and /etc/hosts entry from the create-instance role.
+
+- name: Identity | Validate configuration
+  ansible.builtin.include_tasks: validate.yml
+  run_once: true
+  tags: [always]
+
+- name: Identity | Load or create secrets on the controller
+  ansible.builtin.include_tasks: secrets.yml
+  run_once: true
+  tags: [always]
+
+- name: Identity | Create the container ({{ ansible_connection }})
+  ansible.builtin.include_tasks: "{{ ansible_connection }}.yml"
+  when: inventory_hostname == identity_host
+
+- name: Identity | Install and configure LLDAP
+  ansible.builtin.include_tasks:
+    file: lldap.yml
+    apply:
+      tags: [identity, identity-lldap]
+  when: inventory_hostname == identity_host
+  tags: [identity, identity-lldap]
+
+- name: Identity | Create LLDAP groups and the Authelia service account
+  ansible.builtin.include_tasks:
+    file: bootstrap.yml
+    apply:
+      tags: [identity, identity-lldap]
+  when: inventory_hostname == identity_host
+  tags: [identity, identity-lldap]
+
+- name: Identity | Install and configure Authelia
+  ansible.builtin.include_tasks:
+    file: authelia.yml
+    apply:
+      tags: [identity, identity-authelia]
+  when: inventory_hostname == identity_host
+  tags: [identity, identity-authelia]
+
+- name: Identity | Configure the reverse proxy
+  ansible.builtin.include_tasks:
+    file: proxy.yml
+    apply:
+      tags: [identity, identity-proxy]
+  when: inventory_hostname in groups['web']
+  tags: [identity, identity-proxy]

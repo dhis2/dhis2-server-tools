@@ -1,0 +1,48 @@
+# DHIS2 calls Authelia's token, userinfo and JWKS endpoints server to server,
+# using the public name. Inside an LXD container that name often resolves to
+# the host's public IP, which does not route back (no hairpin NAT): the
+# browser part of the login works, then the token exchange times out. Point
+# the name at the proxy instead (identity host in this inventory), or at
+# identity_auth_ip (e.g. the edge proxy's internal address) when it is set.
+- name: OIDC | Resolve the Authelia hostname to {{ 'identity_auth_ip' if identity_auth_ip is defined else 'the proxy' }}
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '\s{{ identity_auth_fqdn | trim | regex_escape }}$'
+    line: >-
+      {{ identity_auth_ip | default(hostvars[groups['web'][0]]['service_ip']
+         | default(hostvars[groups['web'][0]]['ansible_host']), true) }} {{ identity_auth_fqdn | trim }}
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - identity_auth_fqdn | default('') | trim | length > 0
+    - (identity_auth_ip | default('') | length > 0)
+      or (identity_instance_hairpin | default(ansible_connection == 'lxd' and (groups['identity'] | default([]) | length > 0)) | bool)
+
+# Optional private certificate authority (an internal CA, or a local test CA
+# such as mkcert): when the proxy certificate is not from a public CA, DHIS2's
+# JVM must trust the CA or the token exchange fails. On Ubuntu,
+# update-ca-certificates also refreshes the Java trust store
+# (/etc/ssl/certs/java/cacerts, package ca-certificates-java).
+- name: OIDC | Trust the private CA in the instance
+  when: identity_ca_cert | default('') | length > 0
+  block:
+    - name: OIDC | Install ca-certificates-java
+      ansible.builtin.apt:
+        name: ca-certificates-java
+        state: present
+
+    - name: OIDC | Copy the CA certificate
+      ansible.builtin.copy:
+        src: "{{ identity_ca_cert }}"
+        dest: /usr/local/share/ca-certificates/dhis2-identity-ca.crt
+        owner: root
+        group: root
+        mode: "0644"
+      register: identity_ca_copy
+
+    - name: OIDC | Update the system and Java trust stores
+      ansible.builtin.command: update-ca-certificates
+      when: identity_ca_copy.changed  # noqa: no-handler  (must run before Tomcat restarts)
+      changed_when: true
+      notify: Restart Tomcat

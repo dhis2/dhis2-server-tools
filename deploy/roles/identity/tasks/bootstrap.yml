@@ -1,0 +1,135 @@
+---
+# Creates, through the LLDAP GraphQL API on the identity host itself:
+#   - one group per OIDC client (identity_instance_group_pattern)
+#   - the "authelia" service account, in lldap_password_manager so Authelia
+#     can reset user passwords (that group cannot touch lldap_admin members)
+# Never deletes users or groups.
+
+- name: LLDAP bootstrap | Install ldap-utils (bind check)
+  ansible.builtin.apt:
+    name: ldap-utils
+    state: present
+
+- name: LLDAP bootstrap | Log in as the admin service account
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ identity_lldap_http_port }}/auth/simple/login"
+    method: POST
+    body_format: json
+    body:
+      username: "{{ identity_lldap_admin_user }}"
+      password: "{{ identity_lldap_admin_password }}"
+  register: identity_lldap_login
+  no_log: true
+
+- name: LLDAP bootstrap | Set API facts
+  ansible.builtin.set_fact:
+    identity_lldap_api: "http://127.0.0.1:{{ identity_lldap_http_port }}/api/graphql"
+    identity_lldap_token: "{{ identity_lldap_login.json.token }}"
+    identity_wanted_groups: >-
+      {{ identity_oidc_client_list | map(attribute='name') | map('regex_replace', '^(.*)$', identity_instance_group_pattern | replace('{instance}', '\1')) | list }}
+  no_log: true
+
+- name: LLDAP bootstrap | Read groups and the service account
+  ansible.builtin.uri:
+    url: "{{ identity_lldap_api }}"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ identity_lldap_token }}"
+    body_format: json
+    body:
+      query: "query { groups { id displayName } users { id groups { displayName } } }"
+  register: identity_lldap_state
+  no_log: true
+
+- name: LLDAP bootstrap | Create missing instance groups
+  ansible.builtin.uri:
+    url: "{{ identity_lldap_api }}"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ identity_lldap_token }}"
+    body_format: json
+    body:
+      query: "mutation CreateGroup($name: String!) { createGroup(name: $name) { id } }"
+      variables:
+        name: "{{ item }}"
+  register: identity_group_create
+  failed_when: identity_group_create.json.errors is defined
+  changed_when: true
+  loop: "{{ identity_wanted_groups | difference(identity_lldap_state.json.data.groups | map(attribute='displayName')) }}"
+
+- name: LLDAP bootstrap | Create the authelia service account
+  ansible.builtin.uri:
+    url: "{{ identity_lldap_api }}"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ identity_lldap_token }}"
+    body_format: json
+    body:
+      query: "mutation CreateUser($user: CreateUserInput!) { createUser(user: $user) { id } }"
+      variables:
+        user:
+          id: authelia
+          email: "{{ identity_authelia_service_email }}"
+          displayName: Authelia service account
+  register: identity_authelia_user_create
+  failed_when: identity_authelia_user_create.json.errors is defined
+  changed_when: true
+  when: "'authelia' not in identity_lldap_state.json.data.users | map(attribute='id')"
+
+- name: LLDAP bootstrap | Put the service account in lldap_password_manager
+  ansible.builtin.uri:
+    url: "{{ identity_lldap_api }}"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ identity_lldap_token }}"
+    body_format: json
+    body:
+      query: "mutation AddUserToGroup($user: String!, $group: Int!) { addUserToGroup(userId: $user, groupId: $group) { ok } }"
+      variables:
+        user: authelia
+        group: >-
+          {{ (identity_lldap_state.json.data.groups
+              | selectattr('displayName', 'equalto', 'lldap_password_manager')
+              | first).id | int }}
+  register: identity_authelia_group_add
+  failed_when: identity_authelia_group_add.json.errors is defined
+  changed_when: true
+  when: >-
+    'lldap_password_manager' not in
+    (identity_lldap_state.json.data.users | selectattr('id', 'equalto', 'authelia')
+     | map(attribute='groups') | first | default([]) | map(attribute='displayName'))
+
+- name: LLDAP bootstrap | Check the service account password
+  ansible.builtin.command:
+    argv:
+      - ldapwhoami
+      - -x
+      - -H
+      - "ldap://127.0.0.1:{{ identity_lldap_ldap_port }}"
+      - -D
+      - "uid=authelia,ou=people,{{ identity_ldap_base_dn }}"
+      - -y
+      - /dev/stdin
+    stdin: "{{ identity_authelia_bind_password }}"
+    stdin_add_newline: false
+  register: identity_bind_check
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: LLDAP bootstrap | Set the service account password
+  ansible.builtin.command:
+    argv:
+      - "{{ identity_lldap_dir }}/current/lldap_set_password"
+      - --base-url
+      - "http://127.0.0.1:{{ identity_lldap_http_port }}"
+      - --token
+      - "{{ identity_lldap_token }}"
+      - --username
+      - authelia
+  environment:
+    LLDAP_USER_PASSWORD: "{{ identity_authelia_bind_password }}"
+  changed_when: true
+  when: identity_bind_check.rc != 0
+  no_log: true
+  notify: Restart Authelia

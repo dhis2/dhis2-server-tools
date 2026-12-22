@@ -1,0 +1,105 @@
+---
+- name: Identity proxy | Check for the auth_request module
+  ansible.builtin.shell:
+    cmd: set -o pipefail && {{ identity_proxy_binary }} -V 2>&1 | grep -q -- --with-http_auth_request_module
+    executable: /bin/bash
+  register: identity_auth_request_module
+  changed_when: false
+  failed_when: false
+
+- name: Identity proxy | Fail without the auth_request module
+  ansible.builtin.fail:
+    msg: >-
+      {{ proxy }} on {{ inventory_hostname }} is built without
+      http_auth_request_module, which Authelia forward auth needs for the
+      LLDAP web UI.
+  when: identity_auth_request_module.rc != 0
+
+# Behind an edge proxy the edge holds the certificates: none here.
+- name: Identity proxy | Get Let's Encrypt certificates
+  when:
+    - not (identity_behind_edge | bool)
+    - TLS_TYPE | default('letsencrypt') == 'letsencrypt'
+  block:
+    - name: Identity proxy | Install certbot
+      ansible.builtin.apt:
+        name: certbot
+        state: present
+
+    - name: Identity proxy | Request certificates
+      ansible.builtin.command: >-
+        certbot certonly -n -m {{ identity_lldap_admin_email }} --agree-tos
+        --standalone --no-eff-email
+        --pre-hook "systemctl stop {{ identity_proxy_service }}"
+        --post-hook "systemctl start {{ identity_proxy_service }}"
+        -d {{ item }}
+      args:
+        creates: /etc/letsencrypt/live/{{ item }}
+      loop:
+        - "{{ identity_auth_fqdn | trim }}"
+        - "{{ identity_users_fqdn | trim }}"
+
+    # Same entry as create-instance's tls/letsencrypt.yml, for setups where
+    # no instance has an fqdn.
+    - name: Identity proxy | Schedule certificate renewal
+      ansible.builtin.cron:
+        cron_file: /etc/cron.d/certbot
+        name: letsencrypt_renewal
+        special_time: daily
+        user: root
+        job: certbot renew --standalone --pre-hook="service {{ proxy }} stop" --post-hook="service {{ proxy }} start"
+
+- name: Identity proxy | Install the custom certificate
+  when:
+    - not (identity_behind_edge | bool)
+    - TLS_TYPE | default('letsencrypt') == 'customssl'
+  block:
+    - name: Identity proxy | Create certificate directories
+      ansible.builtin.file:
+        path: /etc/ssl/{{ item }}
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ identity_auth_fqdn | trim }}"
+        - "{{ identity_users_fqdn | trim }}"
+
+    # Same files as create-instance uses: one certificate that covers every
+    # hostname (SAN or wildcard), see docs/Custom-TLS-Certificate.md.
+    - name: Identity proxy | Copy certificate and key
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../create-instance/files/{{ item.1 }}"
+        dest: /etc/ssl/{{ item.0 }}/{{ item.1 }}
+        owner: root
+        group: root
+        mode: "0640"
+      loop: "{{ [identity_auth_fqdn | trim, identity_users_fqdn | trim] | product(['customssl.crt', 'customssl.key']) | list }}"
+      notify: Reload proxy (identity)
+
+- name: Identity proxy | Write virtual hosts
+  ansible.builtin.template:
+    src: identity-vhost.conf.j2
+    dest: "{{ identity_proxy_conf_dir }}/conf.d/{{ vhost.fqdn | trim }}.conf"
+    owner: root
+    group: root
+    mode: "0640"
+  loop:
+    - { kind: auth, fqdn: "{{ identity_auth_fqdn }}", port: "{{ identity_authelia_port }}" }
+    - { kind: users, fqdn: "{{ identity_users_fqdn }}", port: "{{ identity_lldap_http_port }}" }
+  loop_control:
+    loop_var: vhost
+    label: "{{ vhost.fqdn }}"
+  notify: Reload proxy (identity)
+
+- name: Identity proxy | Test the proxy configuration
+  ansible.builtin.command: "{{ identity_proxy_binary }} -t"
+  changed_when: false
+
+- name: Identity proxy | Make sure the proxy runs
+  ansible.builtin.service:
+    name: "{{ identity_proxy_service }}"
+    state: started
+
+- name: Identity proxy | Apply pending reloads
+  ansible.builtin.meta: flush_handlers

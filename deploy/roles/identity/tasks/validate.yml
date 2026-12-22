@@ -1,0 +1,145 @@
+---
+- name: Identity | Assert exactly one identity host
+  ansible.builtin.assert:
+    that:
+      - groups['identity'] | default([]) | length == 1
+    fail_msg: >-
+      The identity role needs exactly one host in the [identity] group
+      (LLDAP and Authelia run together on it).
+
+- name: Identity | Assert both public hostnames are set
+  ansible.builtin.assert:
+    that:
+      - identity_auth_fqdn | default('') | trim | length > 0
+      - identity_users_fqdn | default('') | trim | length > 0
+      - identity_auth_fqdn | trim != identity_users_fqdn | trim
+    fail_msg: >-
+      Set identity_auth_fqdn (Authelia, e.g. auth.example.org) and
+      identity_users_fqdn (LLDAP web UI, e.g. users.example.org) in [all:vars].
+      Both need DNS records that point at the proxy. Serving them under a
+      sub-path of an instance hostname is not supported yet.
+
+- name: Identity | Assert hostnames sit under the cookie domain
+  ansible.builtin.assert:
+    that:
+      - identity_cookie_domain | length > 0
+      - "'.' in identity_cookie_domain"
+      - (identity_auth_fqdn | trim).endswith('.' ~ identity_cookie_domain)
+      - (identity_users_fqdn | trim).endswith('.' ~ identity_cookie_domain)
+    fail_msg: >-
+      identity_auth_fqdn and identity_users_fqdn must both be subdomains of
+      identity_cookie_domain ({{ identity_cookie_domain }}). Authelia can only
+      protect hosts under its session cookie domain.
+
+- name: Identity | Assert a supported proxy
+  ansible.builtin.assert:
+    that:
+      - proxy | default('nginx') in ['nginx', 'openresty']
+    fail_msg: >-
+      The identity role supports proxy=nginx and proxy=openresty. proxy={{ proxy }}
+      is not supported yet.
+
+- name: Identity | Assert a supported TLS type
+  when: not (identity_behind_edge | bool)
+  ansible.builtin.assert:
+    that:
+      - TLS_TYPE | default('letsencrypt') in ['letsencrypt', 'customssl']
+    fail_msg: >-
+      The identity role needs a certificate that browsers and DHIS2 trust:
+      TLS_TYPE=letsencrypt or customssl (a certificate that covers both
+      identity hostnames; for a private CA also set identity_ca_cert).
+      selfsigned breaks the OIDC back channel.
+
+- name: Identity | Assert the edge settings (identity_behind_edge)
+  when: identity_behind_edge | bool
+  ansible.builtin.assert:
+    that:
+      - identity_edge_trusted_ip_list | length > 0
+      - identity_edge_trusted_ip_list | map('ansible.utils.ipaddr') | select | list | length
+        == identity_edge_trusted_ip_list | length
+      - ansible_connection != 'lxd' or (identity_edge_listen_address | default('') | ansible.utils.ipaddr('bool'))
+      - groups['instances'] | default([]) | length == 0
+    fail_msg: >-
+      identity_behind_edge=true needs identity_edge_trusted_ips (the edge's
+      address, e.g. ["10.98.0.1"]), identity_edge_listen_address on LXD (this
+      host's address on the edge link, e.g. 10.98.0.3), and no [instances]:
+      the server then serves only the identity vhosts, over plain HTTP.
+
+- name: Identity | Assert OIDC client names and URLs
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[a-z0-9][a-z0-9_-]*$')
+      - item.base_url is match('^https://[^/\s]+(/\S*)?$')
+      - identity_oidc_client_list | selectattr('name', 'equalto', item.name) | list | length == 1
+    fail_msg: >-
+      OIDC client "{{ item.name }}": the name must be unique and use only
+      lowercase letters, digits, - and _ (it is the client_id and part of the
+      LLDAP group name), and base_url ({{ item.base_url }}) must be the
+      instance's public https URL.
+  loop: "{{ identity_oidc_client_list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Identity | Assert the LLDAP admin has an email address
+  ansible.builtin.assert:
+    that:
+      - identity_lldap_admin_email | default('') is match('^[^@\s]+@[^@\s]+\.[^@\s]+$')
+    fail_msg: >-
+      Set identity_lldap_admin_email (or email in [all:vars]). The LLDAP admin
+      needs a working address to register a second factor in Authelia.
+
+- name: Identity | Assert OIDC instances have an fqdn
+  ansible.builtin.assert:
+    that:
+      - hostvars[item]['fqdn'] | default('') | trim | length > 0
+    fail_msg: >-
+      {{ item }} has oidc_authelia=true but no fqdn. Authelia needs a fixed
+      https redirect URL for each instance.
+  loop: "{{ identity_oidc_instances }}"
+
+# oidc.provider.<id>.enable_pkce first shipped in DHIS2 2.36.0.
+- name: Identity | Assert OIDC instances run DHIS2 2.36 or later
+  ansible.builtin.assert:
+    that:
+      - (hostvars[item]['dhis2_version'] | default('0') | string | regex_replace('^2\.', '')
+         | regex_search('^[0-9]+') | default('0', true) | int) >= 36
+    fail_msg: >-
+      {{ item }}: oidc_authelia needs dhis2_version 2.36 or later (generic
+      OIDC provider with PKCE in dhis.conf).
+  loop: "{{ identity_oidc_instances }}"
+  when: hostvars[item]['dhis2_war_file'] is not defined
+
+# submission:// = STARTTLS (587, 2587), submissions:// = TLS from the first
+# byte (465, 2465). A mismatch makes Authelia fail its startup check
+# ("first record does not look like a TLS handshake") and stay down.
+- name: Identity | Assert the SMTP scheme matches the port
+  ansible.builtin.assert:
+    that:
+      - not (identity_smtp_address is match('^submissions://.*:(25|587|2587)$'))
+      - not (identity_smtp_address is match('^(submission|smtp)://.*:(465|2465)$'))
+    fail_msg: >-
+      identity_smtp_address={{ identity_smtp_address }}: the scheme does not
+      match the port. Use submission:// with 587 or 2587 (STARTTLS) and
+      submissions:// with 465 or 2465 (TLS from the start).
+  when: identity_smtp_address | default('') | length > 0
+
+- name: Identity | Warn when mail goes to a file
+  ansible.builtin.debug:
+    msg: >-
+      identity_smtp_address is not set. Authelia writes its mails to
+      /var/lib/authelia/notification.txt on {{ identity_host }}. Users cannot
+      reset passwords or register a second factor by themselves. Use this for
+      testing only.
+  when: identity_smtp_address | default('') | length == 0
+
+- name: Identity | Warn about proxy protocol and the instance hairpin
+  ansible.builtin.debug:
+    msg: >-
+      use_proxy_protocol is on: the proxy expects a PROXY header on 443, so an
+      instance that reaches {{ identity_auth_fqdn }} directly through the
+      /etc/hosts entry cannot complete the OIDC token exchange. Make the name
+      resolve, inside the instances, to the front proxy that adds the header.
+  when:
+    - not (identity_behind_edge | bool)
+    - use_proxy_protocol | default(false) | bool
+    - identity_oidc_instances | length > 0

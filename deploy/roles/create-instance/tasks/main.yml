@@ -34,6 +34,26 @@
     # - dhis2_version is defined and dhis2_version
   tags: [set-dhis2-url, deploy-war]
 
+# Settings for an identity server in another inventory (no [identity] host
+# here): Authelia there knows this instance as identity_oidc_clients entry
+# oidc_authelia_client_id, and only its controller has the client secret.
+- name: OIDC | Assert the external identity server settings
+  ansible.builtin.assert:
+    that:
+      - identity_auth_fqdn | default('') | trim | length > 0
+      - oidc_authelia_client_secret | default('') | length > 0
+    fail_msg: >-
+      {{ inventory_hostname }} has oidc_authelia=true but this inventory has
+      no [identity] host. Set identity_auth_fqdn, and oidc_authelia_client_secret
+      (ansible-vault) to the secret in /opt/ansible/secrets/identity_oidc_client_<name>
+      on the identity server's controller. Set oidc_authelia_client_id when
+      <name> is not {{ inventory_hostname }}.
+  when:
+    - inventory_hostname in groups['instances']
+    - oidc_authelia | default(false) | bool
+    - groups['identity'] | default([]) | length == 0
+  tags: [deploy-war]
+
 - name: Include tasks for DHIS2 tomcat setup
   ansible.builtin.include_tasks: tomcat-setup.yml
   when:
@@ -41,6 +61,13 @@
     - >
         (dhis2_version | default('') | string | trim | length > 0) or
         (dhis2_war_file | default('') | string | trim | length > 0)
+  tags: [deploy-war]
+
+- name: Let the instance reach Authelia by its public name
+  ansible.builtin.include_tasks: oidc-authelia.yml
+  when:
+    - inventory_hostname in groups['instances']
+    - oidc_authelia | default(false) | bool
   tags: [deploy-war]
 
 - name: Deploy dhis2 war file

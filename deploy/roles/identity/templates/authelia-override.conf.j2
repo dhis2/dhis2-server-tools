@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+[Unit]
+# Authelia checks LDAP at startup and does not retry; start after LLDAP and
+# restart with it.
+After=lldap.service
+Requires=lldap.service
+PartOf=lldap.service
+
+[Service]
+{% for e in identity_authelia_secret_env %}
+Environment={{ e }}
+{% endfor %}
+Restart=on-failure
+RestartSec=10

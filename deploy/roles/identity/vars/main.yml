@@ -1,0 +1,97 @@
+---
+identity_host: "{{ (groups['identity'] | default([]))[0] | default('') }}"
+identity_host_ip: "{{ hostvars[identity_host]['service_ip'] | default(hostvars[identity_host]['ansible_host']) if identity_host else '' }}"
+
+# Instances that sign in through Authelia.
+# INI inventory values arrive as strings ("true"/"false"), hence | bool.
+identity_oidc_instances: >-
+  {%- set out = [] -%}
+  {%- for h in groups['instances'] | default([]) -%}
+  {%- if (hostvars[h]['oidc_authelia'] | default(false) | bool)
+        and hostvars[h]['instance_state'] is not defined -%}
+  {%- set _ = out.append(h) -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {{ out }}
+
+# All OIDC clients: instances in this inventory plus identity_oidc_clients.
+# Each item: {name, base_url, local}. INI [all:vars] values arrive as strings,
+# hence the from_json.
+identity_oidc_client_list: >-
+  {%- set out = [] -%}
+  {%- for h in identity_oidc_instances -%}
+  {%- set _ = out.append({
+        'name': h,
+        'local': true,
+        'base_url': hostvars[h]['server_base_url'] | default('') | dhis2_server_base_url(
+          hostvars[h]['fqdn'] | default(''),
+          hostvars[h]['dhis2_base_path'] | default(h, true),
+          hostvars[h]['https_port'] | default(443))}) -%}
+  {%- endfor -%}
+  {%- set ext = identity_oidc_clients | default([]) -%}
+  {%- if ext is string -%}{%- set ext = (ext | trim or '[]') | from_json -%}{%- endif -%}
+  {%- for c in ext -%}
+  {%- set _ = out.append({
+        'name': c.name | default('') | string | trim,
+        'local': false,
+        'base_url': c.base_url | default('') | string | trim | regex_replace('/+$', '')}) -%}
+  {%- endfor -%}
+  {{ out }}
+
+# identity_edge_trusted_ips as a list (JSON list, YAML list or comma-separated).
+identity_edge_trusted_ip_list: >-
+  {%- set v = identity_edge_trusted_ips | default([]) -%}
+  {%- if v is string -%}
+  {%-   set v = (v | from_json) if (v | trim).startswith('[') else (v.split(',') | map('trim') | select | list) -%}
+  {%- endif -%}
+  {{ v }}
+
+identity_deb_arch: "{{ guest_os_arch | default('amd64') }}"
+identity_lldap_asset: "{{ 'aarch64' if identity_deb_arch == 'arm64' else 'amd64' }}-lldap"
+
+identity_lldap_dir: /opt/lldap
+identity_lldap_data_dir: /var/lib/lldap
+identity_authelia_data_dir: /var/lib/authelia
+identity_authelia_secrets_remote: /etc/authelia/secrets
+
+# Proxy layout, nginx vs openresty.
+identity_proxy_conf_dir: "{{ '/usr/local/openresty/nginx/conf' if proxy | default('nginx') == 'openresty' else '/etc/nginx' }}"
+identity_proxy_service: "{{ 'openresty' if proxy | default('nginx') == 'openresty' else 'nginx' }}"
+identity_proxy_binary: "{{ '/usr/local/openresty/nginx/sbin/nginx' if proxy | default('nginx') == 'openresty' else 'nginx' }}"
+identity_vhost_files:
+  - "{{ identity_auth_fqdn | default('') | trim }}.conf"
+  - "{{ identity_users_fqdn | default('') | trim }}.conf"
+
+# Secrets on the controller. lookup('password') creates the file on first use
+# and reads it afterwards, so other roles (create-instance) can share them.
+identity_pw_opts: "length=64 chars=ascii_letters,digits"
+identity_lldap_admin_password: "{{ lookup('password', identity_secrets_dir ~ '/identity_lldap_admin_password length=32 chars=ascii_letters,digits') }}"
+identity_authelia_bind_password: "{{ lookup('password', identity_secrets_dir ~ '/identity_authelia_bind_password ' ~ identity_pw_opts) }}"
+identity_lldap_jwt_secret: "{{ lookup('password', identity_secrets_dir ~ '/identity_lldap_jwt_secret ' ~ identity_pw_opts) }}"
+identity_lldap_key_seed: "{{ lookup('password', identity_secrets_dir ~ '/identity_lldap_key_seed ' ~ identity_pw_opts) }}"
+identity_authelia_session_secret: "{{ lookup('password', identity_secrets_dir ~ '/identity_authelia_session_secret ' ~ identity_pw_opts) }}"
+identity_authelia_storage_key: "{{ lookup('password', identity_secrets_dir ~ '/identity_authelia_storage_key ' ~ identity_pw_opts) }}"
+identity_authelia_reset_jwt_secret: "{{ lookup('password', identity_secrets_dir ~ '/identity_authelia_reset_jwt_secret ' ~ identity_pw_opts) }}"
+identity_authelia_oidc_hmac_secret: "{{ lookup('password', identity_secrets_dir ~ '/identity_authelia_oidc_hmac_secret ' ~ identity_pw_opts) }}"
+identity_oidc_jwks_key_file: "{{ identity_secrets_dir }}/identity_oidc_jwks.key"
+identity_smtp_password_file: "{{ identity_secrets_dir }}/identity_smtp_password"
+
+# Authelia reads its secrets from files named by these variables. Used by the
+# systemd drop-in and by the config validation in authelia.yml. The OIDC HMAC
+# variable alone creates an identity_providers.oidc section, which Authelia
+# rejects without clients: set it only when there are OIDC clients.
+identity_authelia_secret_env: >-
+  {{ [
+    'AUTHELIA_SESSION_SECRET_FILE=' ~ identity_authelia_secrets_remote ~ '/session_secret',
+    'AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE=' ~ identity_authelia_secrets_remote ~ '/storage_encryption_key',
+    'AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE=' ~ identity_authelia_secrets_remote ~ '/reset_password_jwt_secret',
+    'AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD_FILE=' ~ identity_authelia_secrets_remote ~ '/ldap_password',
+  ] + (['AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE=' ~ identity_authelia_secrets_remote ~ '/oidc_hmac_secret']
+       if identity_oidc_client_list | length > 0 else [])
+    + (['AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE=' ~ identity_authelia_secrets_remote ~ '/smtp_password']
+       if identity_smtp_address | default('') | length > 0
+          and identity_smtp_username | default('') | length > 0 else []) }}
+
+# OIDC redirect URL of an instance: its public base URL + DHIS2's default
+# callback path /oauth2/code/<provider id>. The provider id is "authelia".
+identity_oidc_provider_id: authelia

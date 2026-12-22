@@ -37,6 +37,14 @@ dhis  ansible_host=172.19.2.11  database_host=postgres  dhis2_version=2.42 proxy
 [apache_doris]
 
 
+# Single sign-on (optional): Authelia (OIDC provider) + LLDAP (user directory)
+# in one container. Needs identity_auth_fqdn and identity_users_fqdn in
+# [all:vars] and DNS records for both. Opt an instance in with
+# oidc_authelia=true on its [instances] line. See docs/Identity-Provider.md.
+# EXAMPLE: idp  ansible_host=172.19.2.40
+[identity]
+
+
 # monitoring hosts
 [monitoring]
 monitor   ansible_host=172.19.2.30  wireguard_ip=10.0.0.5
@@ -85,6 +93,18 @@ app_monitoring=glowroot
 # WireGuard VPN: restricts Grafana, Prometheus, Munin, Glowroot and PostgreSQL to VPN-only access.
 wireguard_enabled=false
 # wireguard_data_plane=false
+
+# single sign-on, used when [identity] has a host (see docs/Identity-Provider.md)
+# identity_auth_fqdn=auth.example.org
+# identity_users_fqdn=users.example.org
+# identity_lldap_admin_email=idp-admin@example.org   # not a personal address: emails must be unique in LLDAP
+# identity_smtp_address=submission://smtp.example.org:587
+# identity_smtp_username=authelia@example.org
+# SMTP password: file /opt/ansible/secrets/identity_smtp_password
+# standalone identity server behind an edge proxy that ends TLS:
+# identity_behind_edge=true
+# identity_edge_trusted_ips=10.98.0.1
+# identity_edge_listen_address=10.98.0.3
 
 # alerting (infra alerts need server_monitoring=grafana; see docs/alerting.md)
 # alerting_enabled=false

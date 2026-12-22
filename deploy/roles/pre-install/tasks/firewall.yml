@@ -26,13 +26,47 @@
     dest: /etc/default/ufw
     regexp: ^DEFAULT_FORWARD_POLICY\=
     line: DEFAULT_FORWARD_POLICY="ACCEPT"
-  notify: Reload UFW (pre-install)
+  register: ufw_forward_policy
+
+# Reload now, not in a handler: containers need forwarding for apt in this
+# same run, and a failure later in the play would skip the handler, leaving
+# the file changed but the running firewall still dropping routed traffic.
+- name: Apply the UFW forward policy
+  community.general.ufw:
+    state: reloaded
+  when: ufw_forward_policy.changed  # noqa: no-handler
 - name: Add rules for lxd bridge
   community.general.ufw:
     rule: allow
     direction: in
     interface: "{{ lxd_bridge_interface | default('lxdbr0') }}"
     from_ip: 0.0.0.0/0
+
+# Where the proxy container is published. Normally ports 80 and 443 on the
+# host's default address. A standalone identity server behind an edge proxy
+# (identity_behind_edge) publishes only the HTTP port, and only on the address
+# the edge connects to (identity_edge_listen_address, e.g. a WireGuard
+# address), so its plain-HTTP vhosts are not reachable from the local network.
+- name: Set the proxy port forward address and ports
+  vars:
+    _edge: >-
+      {{ (identity_behind_edge | default(false) | bool)
+         and (groups['identity'] | default([]) | length > 0) }}
+    _http: "{{ hostvars[groups['web'][0]]['http_port'] | default('80') }}"
+    _https: "{{ hostvars[groups['web'][0]]['https_port'] | default('443') }}"
+  ansible.builtin.set_fact:
+    proxy_forward_listen: "{{ identity_edge_listen_address | default('') if _edge | bool else ansible_default_ipv4.address }}"
+    proxy_forward_ports: "{{ [_http] if _edge | bool else [_http, _https] }}"
+  when: proxy is defined
+
+- name: Assert the proxy port forward address is set
+  ansible.builtin.assert:
+    that:
+      - proxy_forward_listen | length > 0
+    fail_msg: >-
+      identity_behind_edge=true: set identity_edge_listen_address to this
+      host's address on the link to the edge proxy (e.g. 10.98.0.3).
+  when: proxy is defined
 
 - name: Get existing LXD network forwards
   vars:
@@ -44,18 +78,18 @@
   changed_when: false
   when: proxy is defined
 
-- name: Create LXD network forward for host IP
+- name: Create LXD network forward for {{ proxy_forward_listen | default('the host address') }}
   vars:
     ansible_connection: local
     _listen_addrs: "{{ lxd_forwards.stdout | from_json | map(attribute='listen_address') | list }}"
   become: true
   ansible.builtin.command:
-    cmd: lxc network forward create {{ lxd_bridge_interface | default('lxdbr1') }} {{ ansible_default_ipv4.address }}
+    cmd: lxc network forward create {{ lxd_bridge_interface | default('lxdbr1') }} {{ proxy_forward_listen }}
   when:
     - proxy is defined
-    - ansible_default_ipv4.address not in _listen_addrs
+    - proxy_forward_listen not in _listen_addrs
 
-- name: Add HTTP and HTTPS port forwards to proxy container
+- name: Add port forwards to proxy container
   vars:
     ansible_connection: local
     proxy_host: "{{ groups['web'][0] }}"
@@ -63,11 +97,9 @@
   ansible.builtin.command:
     cmd: >-
       lxc network forward port add {{ lxd_bridge_interface | default('lxdbr1') }}
-      {{ ansible_default_ipv4.address }} tcp {{ item }}
+      {{ proxy_forward_listen }} tcp {{ item }}
       {{ hostvars[proxy_host]['ansible_host'] }} {{ item }}
-  loop:
-    - "{{ hostvars[groups['web'][0]]['http_port'] | default('80') }}"
-    - "{{ hostvars[groups['web'][0]]['https_port'] | default('443') }}"
+  loop: "{{ proxy_forward_ports }}"
   register: port_result
   changed_when: port_result.rc == 0
   failed_when: port_result.rc != 0 and 'already exists' not in port_result.stderr and 'Duplicate' not in port_result.stderr
