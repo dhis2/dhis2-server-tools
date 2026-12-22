@@ -26,7 +26,15 @@
     dest: /etc/default/ufw
     regexp: ^DEFAULT_FORWARD_POLICY\=
     line: DEFAULT_FORWARD_POLICY="ACCEPT"
-  notify: Reload UFW (pre-install)
+  register: ufw_forward_policy
+
+# Reload now, not in a handler: containers need forwarding for apt in this
+# same run, and a failure later in the play would skip the handler, leaving
+# the file changed but the running firewall still dropping routed traffic.
+- name: Apply the UFW forward policy
+  community.general.ufw:
+    state: reloaded
+  when: ufw_forward_policy.changed  # noqa: no-handler
 - name: Add rules for lxd bridge
   community.general.ufw:
     rule: allow

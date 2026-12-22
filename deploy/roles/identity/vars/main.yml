@@ -77,15 +77,18 @@ identity_oidc_jwks_key_file: "{{ identity_secrets_dir }}/identity_oidc_jwks.key"
 identity_smtp_password_file: "{{ identity_secrets_dir }}/identity_smtp_password"
 
 # Authelia reads its secrets from files named by these variables. Used by the
-# systemd drop-in and by the config validation in authelia.yml.
+# systemd drop-in and by the config validation in authelia.yml. The OIDC HMAC
+# variable alone creates an identity_providers.oidc section, which Authelia
+# rejects without clients: set it only when there are OIDC clients.
 identity_authelia_secret_env: >-
   {{ [
     'AUTHELIA_SESSION_SECRET_FILE=' ~ identity_authelia_secrets_remote ~ '/session_secret',
     'AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE=' ~ identity_authelia_secrets_remote ~ '/storage_encryption_key',
     'AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE=' ~ identity_authelia_secrets_remote ~ '/reset_password_jwt_secret',
-    'AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE=' ~ identity_authelia_secrets_remote ~ '/oidc_hmac_secret',
     'AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD_FILE=' ~ identity_authelia_secrets_remote ~ '/ldap_password',
-  ] + (['AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE=' ~ identity_authelia_secrets_remote ~ '/smtp_password']
+  ] + (['AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE=' ~ identity_authelia_secrets_remote ~ '/oidc_hmac_secret']
+       if identity_oidc_client_list | length > 0 else [])
+    + (['AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE=' ~ identity_authelia_secrets_remote ~ '/smtp_password']
        if identity_smtp_address | default('') | length > 0
           and identity_smtp_username | default('') | length > 0 else []) }}
 
