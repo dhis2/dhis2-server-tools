@@ -57,6 +57,11 @@
     create_home: true
   when: is_doris_host
 
+# Before the download, so a run that must not change Doris stops at once.
+- name: Check whether this run changes the installed Doris build
+  ansible.builtin.include_tasks: upgrade-check.yml
+  when: is_doris_host
+
 - name: Download Doris binaries
   become: true
   become_user: "{{ doris_user }}"
@@ -70,6 +75,12 @@
     # above the ~20min a ~3-4MB/s link needs for the full file.
     timeout: 3600
   when: is_doris_host
+
+- name: Prepare the existing Doris install for the upgrade
+  ansible.builtin.include_tasks: upgrade.yml
+  when:
+    - is_doris_host
+    - doris_is_upgrade
 
 # Gated on a marker file touched only after tar exits cleanly, so it runs
 # exactly once per tarball. Not "creates: {{ doris_home }}/fe" - fe/ exists the
@@ -101,6 +112,17 @@
   when:
     - is_doris_host
     - doris_extract is changed
+
+- name: Carry settings over from the previous Doris install
+  ansible.builtin.include_tasks: carry-over-conf.yml
+  loop:
+    - fe
+    - be
+  loop_control:
+    loop_var: doris_component
+  when:
+    - is_doris_host
+    - doris_is_upgrade
 
 - name: Configure JAVA_HOME in fe.conf
   ansible.builtin.lineinfile:
@@ -153,6 +175,28 @@
     regexp: '^\s*#?\s*mem_limit\s*='
     line: "mem_limit = {{ doris_be_mem_limit | default(doris_be_mem_limit_mb ~ 'M') }}"
     create: true
+  when: is_doris_host
+  notify: Restart Doris BE
+
+# Size of the JVM inside BE that reads PostgreSQL over JDBC. It is separate from
+# mem_limit. On an upgrade the size from the old be.conf is kept.
+- name: Set the BE Java heap size
+  ansible.builtin.replace:
+    path: "{{ doris_home }}/be/conf/be.conf"
+    regexp: '-Xmx\S+'
+    replace: "-Xmx{{ doris_be_java_heap_size | default(doris_old_be_java_heap_size) }}"
+  when:
+    - is_doris_host
+    - doris_be_java_heap_size is defined or doris_old_be_java_heap_size is defined
+  notify: Restart Doris BE
+
+# Without this, the doris_be_jvm_* metrics always read 0.
+- name: Enable BE JVM metrics
+  ansible.builtin.lineinfile:
+    path: "{{ doris_home }}/be/conf/be.conf"
+    mode: '0600'
+    regexp: '^\s*#?\s*enable_jvm_monitor\s*='
+    line: "enable_jvm_monitor = true"
   when: is_doris_host
   notify: Restart Doris BE
 
