@@ -1,0 +1,59 @@
+---
+# Decides whether this run changes the Doris build on a host that already runs
+# Doris (doris_is_upgrade), and stops when that is not allowed. Included by
+# install.yml on the Doris host only.
+- name: Upgrade check | Look for the marker of this build
+  ansible.builtin.stat:
+    path: "{{ doris_home }}/.installed-{{ doris_tarball }}"
+  register: doris_build_marker
+
+# FE creates this file on its first start, so it is there only when Doris has
+# run on this host before, not after a first extraction that failed.
+- name: Upgrade check | Look for existing Doris metadata
+  ansible.builtin.stat:
+    path: "{{ doris_home }}/fe/doris-meta/image/VERSION"
+  register: doris_existing_meta
+
+- name: Upgrade check | Find the installed build
+  ansible.builtin.find:
+    paths: "{{ doris_home }}"
+    patterns: ".installed-apache-doris-*"
+    hidden: true
+  register: doris_old_markers
+
+# Hosts installed before the marker file existed have none: version unknown.
+- name: Upgrade check | Compare the installed build with the requested one
+  ansible.builtin.set_fact:
+    doris_is_upgrade: "{{ doris_existing_meta.stat.exists and not doris_build_marker.stat.exists }}"
+    doris_old_version: >-
+      {{ (doris_old_markers.files | sort(attribute='mtime') | map(attribute='path') | list | last | default(''))
+         | regex_search('apache-doris-([0-9.]+)-bin', '\1') | default(['unknown'], true) | first }}
+
+# FE writes its metadata in the new format on the first start. An older FE
+# cannot read it, so going back needs a restore, not this role.
+- name: Upgrade check | Refuse to downgrade
+  ansible.builtin.fail:
+    msg: >-
+      Doris {{ doris_old_version }} is installed and doris_version is
+      {{ doris_version }}. Doris cannot be downgraded in place. Restore the
+      container snapshot from before the upgrade, or set doris_version to
+      {{ doris_old_version }} or later.
+  when:
+    - doris_is_upgrade
+    - doris_old_version != 'unknown'
+    - doris_version is version(doris_old_version, '<')
+
+# An upgrade stops Doris and ends any analytics job that is running, so a
+# routine deploy run must not start one by itself.
+- name: Upgrade check | Fail when an upgrade is needed but not allowed
+  ansible.builtin.fail:
+    msg: >-
+      This run would change Doris on {{ inventory_hostname }} from
+      {{ doris_old_version }} to {{ doris_tarball }}. That stops Doris for a few
+      minutes. Take a snapshot of the container, make sure no analytics job is
+      running, then run again with -e doris_auto_upgrade=true. To keep the
+      current build, set doris_version (and doris_build_variant) to the
+      installed one.
+  when:
+    - doris_is_upgrade
+    - not (doris_auto_upgrade | bool)

@@ -1,5 +1,8 @@
 ---
 doris_version: "3.0.5"
+# An existing install changes to another version or build variant only when this
+# is true, because Doris stops during the upgrade. See README.md.
+doris_auto_upgrade: false
 doris_user: "doris"
 doris_home: "/usr/local/doris"
 java_home: "/usr/lib/jvm/java-17-openjdk-amd64"

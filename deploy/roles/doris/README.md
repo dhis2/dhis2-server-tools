@@ -24,6 +24,31 @@ See `defaults/main.yml` for `doris_version`, `doris_user`, `doris_home`,
   `/opt/ansible/secrets/apache_doris_db_password`.
 - `lxd_memory_limit`, `doris_fe_heap_size`, `doris_be_mem_limit` — optional
   memory tuning, unset = no limit.
+- `doris_be_java_heap_size` — optional, for example `3072m`. Size of the Java
+  heap inside BE, which reads PostgreSQL over JDBC. It is separate from
+  `doris_be_mem_limit`. Unset = the Doris default (2048m).
+- `doris_auto_upgrade` — default `false`. See below.
+
+## Upgrading Doris
+
+A change of `doris_version` (or of the AVX2 / noavx2 build) on a host that
+already runs Doris is an upgrade. Doris stops for a few minutes, so the role
+fails until you allow it:
+
+1. Make sure no analytics job is running, and that none starts during the
+   upgrade.
+2. Take a snapshot, for example `lxc snapshot doris before-upgrade`. Doris cannot
+   be downgraded in place. The snapshot is the way back.
+3. Run the playbook with `-e doris_auto_upgrade=true`.
+
+The role stops Doris, moves the old program files and a copy of the FE metadata
+to `{{ doris_home }}/backup-<old version>-<time>`, and installs the new build.
+The analytics tables stay in place. An upgrade needs about 15 GB of free disk
+space for the new tarball, the new build and the backup. Settings that you added to `fe.conf` or
+`be.conf` by hand are kept. `mem_limit` and the FE heap size are not: they always
+come from the inventory (`doris_be_mem_limit`, `doris_fe_heap_size`), or from
+the memory of the host. Delete the backup directory and the snapshot when the
+new version works.
 
 ## How it's invoked
 

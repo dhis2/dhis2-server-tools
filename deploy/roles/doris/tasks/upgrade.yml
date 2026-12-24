@@ -1,0 +1,48 @@
+---
+# Prepares an existing Doris install for a different build (another version, or
+# the AVX2 / noavx2 variant of the same version). Included by install.yml, on
+# the Doris host only, just before the new tarball is extracted.
+#
+# Extracting over a running install is not safe: the stock conf files replace
+# the edited ones, and old jars stay in lib/ next to the new ones. So stop
+# Doris, move the old program files aside, and let install.yml extract into a
+# clean tree. Data stays in place (fe/doris-meta, be/storage).
+# upgrade-check.yml sets doris_old_version.
+- name: Upgrade | Set the backup directory
+  ansible.builtin.set_fact:
+    doris_backup_dir: "{{ doris_home }}/backup-{{ doris_old_version }}-{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"
+
+- name: Upgrade | Stop Doris (BE first)
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+  loop:
+    - doris-be
+    - doris-fe
+
+- name: Upgrade | Create the backup directories
+  ansible.builtin.file:
+    path: "{{ doris_backup_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ doris_user }}"
+    group: "{{ doris_user }}"
+    mode: '0700'
+  loop:
+    - fe
+    - be
+
+- name: Upgrade | Back up the FE metadata
+  ansible.builtin.command:
+    cmd: cp -a {{ doris_home }}/fe/doris-meta {{ doris_backup_dir }}/fe/
+    creates: "{{ doris_backup_dir }}/fe/doris-meta"
+
+# Everything except data, logs and drivers belongs to the old build.
+- name: Upgrade | Move the old program files aside
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      find fe -mindepth 1 -maxdepth 1 ! -name doris-meta ! -name log ! -name jdbc_drivers -exec mv -t "{{ doris_backup_dir }}/fe/" {} +
+      find be -mindepth 1 -maxdepth 1 ! -name storage ! -name log ! -name jdbc_drivers -exec mv -t "{{ doris_backup_dir }}/be/" {} +
+      rm -f .installed-apache-doris-*
+    chdir: "{{ doris_home }}"
+  changed_when: true

@@ -1,0 +1,25 @@
+---
+# Copies the settings in the previous fe.conf or be.conf into the new stock
+# file. Doris settings are lower case (write_buffer_size = 67108864). The
+# upper-case lines are shell variables (JAVA_OPTS...) that belong to the new
+# build and must not come from the old one. install.yml sets the values that
+# the role manages (mem_limit, heap sizes...) after this.
+- name: Upgrade | Read the previous settings of {{ doris_component }}
+  ansible.builtin.slurp:
+    src: "{{ doris_backup_dir }}/{{ doris_component }}/conf/{{ doris_component }}.conf"
+  register: doris_old_conf
+
+- name: Upgrade | Keep the previous settings of {{ doris_component }}
+  ansible.builtin.lineinfile:
+    path: "{{ doris_home }}/{{ doris_component }}/conf/{{ doris_component }}.conf"
+    regexp: '^\s*{{ item.split("=")[0] | trim | regex_escape }}\s*='
+    line: "{{ item | trim }}"
+  loop: "{{ (doris_old_conf.content | b64decode).splitlines() | select('match', '^\\s*[a-z][A-Za-z0-9_]*\\s*=') | list }}"
+
+- name: Upgrade | Keep the previous BE Java heap size
+  ansible.builtin.set_fact:
+    doris_old_be_java_heap_size: >-
+      {{ (doris_old_conf.content | b64decode) | regex_search('JAVA_OPTS_FOR_JDK_17=.*?-Xmx(\S+)', '\1') | first }}
+  when:
+    - doris_component == 'be'
+    - (doris_old_conf.content | b64decode) is search('JAVA_OPTS_FOR_JDK_17=.*?-Xmx\S+')
